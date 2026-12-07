@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { AddonForm } from "./addon-form";
+import {FinishCheck,stopAnchor} from "./finish-check";
 import {purgeOfflineDrafts,signatureKey} from "./offline-drafts";
 import { RouteOverview } from "./route-overview";
 import { RouteSignature } from "./test-signature";
@@ -21,7 +22,7 @@ function StopList({stops,test=false,controls}:{stops:Stop[];test?:boolean;contro
   return <>
     <p className="font-semibold">Na naloženie: {qtyText(stops.reduce((a,b)=>a+b.qty,0))}</p>
     {!stops.length&&<p>Na tento deň zatiaľ nie sú objednávky.</p>}
-    <ol className="space-y-3">{stops.map((s,i)=><li className="rounded-lg bg-[#edf5ed] p-3" key={s.venue}>
+    <ol className="space-y-3">{stops.map((s,i)=><li id={stopAnchor(i)} className="scroll-mt-4 rounded-lg bg-[#edf5ed] p-3" key={s.venue}>
       <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-bold">{i+1}. {s.venue}</p>
         {test&&<span className="rounded-full bg-[#ddf4a9] px-2 py-1 text-[11px] font-bold text-[#153b2c]">TEST</span>}
       </div>
@@ -99,6 +100,7 @@ export default function DriverPortal(){
             <p className="rounded-lg border border-[#d1dca2] bg-[#f3f8dc] p-3 text-sm">Skúška na dnes ({new Intl.DateTimeFormat("sk-SK").format(new Date(day()+"T12:00:00Z"))}). Táto zastávka sa nepočíta do skutočných objednávok.</p>
             <StopList stops={[testStop]} test controls={()=>user.role==="owner"?<RouteSignature key={user.name+"|"+day()+"|test"} localKey={signatureKey(user.name,day(),"cubicon-trial")}
               online={online} onState={s=>{if(s==="sent")setTestSent(true);}} />:null} />
+            <FinishCheck date={day()} account={user.name} stops={[testStop]} progress={testSent?{[testStop.venue]:"sent"}:{}} online={online} demo />
             <a href="/vodic" className="inline-block text-sm font-semibold underline">Prejsť na skutočný rozvoz</a>
           </div>:<>
             <label className="block">Deň rozvozu<input className={field} type="date" disabled={busy||!online} min={day()} max={day(14)} value={date} onChange={e=>{if(e.target.value)setDate(e.target.value);}} /></label>
@@ -124,6 +126,8 @@ export default function DriverPortal(){
                 key={user.name+"|"+date+"|"+s.venue} stop={{date,venue:s.venue,ordered:s.qty}} initial={progress?.[s.venue]}
                 localKey={signatureKey(user.name,date,s.venue)} online={online}
                 onState={state=>{if(state!=="ready")setProgress(previous=>previous?{...previous,[s.venue]:state}:null);}} />:null} />
+              {closed&&date===day()&&stops.length>0&&<FinishCheck key={user.name+"|"+date} date={date} account={user.name}
+                stops={stops} progress={progress} online={online} />}
             </>}
           </>}
         </section>

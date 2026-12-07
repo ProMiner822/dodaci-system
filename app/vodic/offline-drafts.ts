@@ -72,3 +72,14 @@ export function purgeOfflineDrafts(account?:string){
     };
   }));
 }
+
+export function offlineDraftKeys(keys:string[]){
+  return serialize(()=>transaction<Set<string>>("readonly",(table,done)=>{
+    const saved=new Set<string>();
+    done(saved);
+    for(const key of keys){
+      const request=table.get(key);
+      request.onsuccess=()=>{if(valid(request.result))saved.add(key);};
+    }
+  }));
+}

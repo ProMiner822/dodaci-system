@@ -5,6 +5,7 @@ import { acceptablePassword, activate, changeDriverPassword, createEnrollment, d
   enrollmentStates, initializeDispatchConnector, isDriverUser, portalCookie, portalMaxAge, portalSession, portalToken } from "@/lib/driver-portal";
 
 import { addonChoices, addonFields, appendAddon, routeWithAddons } from "@/lib/driver-addons";
+import { finishFields, finishRoute, inspectFinish } from "@/lib/driver-finish";
 import { DriverRouteError } from "@/lib/driver-route-records";
 import { driverDate, driverToday, fetchDriverRoute } from "@/lib/driver-route";
 
@@ -30,6 +31,7 @@ const forms=z.discriminatedUnion("action",[
   z.object({action:z.literal("change"),current:password,password}).strict(),
   z.object({action:z.literal("connect")}).strict(),
   z.object({action:z.literal("add-on"),...addonFields}).strict(),
+  z.object({action:z.literal("finish"),...finishFields}).strict(),
   z.object({action:z.literal("logout")}).strict()
 ]);
 const noCacheSecure={httpOnly:true,secure:true,sameSite:"strict" as const,path:"/",maxAge:portalMaxAge};
@@ -68,6 +70,7 @@ export async function GET(r:NextRequest) {
     const date=url.searchParams.get("date")||"";
     if(!driverDate(date))return error("Vyber platný deň.",400);
     if(mode==="add-ons")return reply({venues:await addonChoices(date)});
+    if(mode==="finish")return reply(await inspectFinish(date));
     if(mode!=="route")return error("Vyber platný deň.",400);
     return reply(await routeWithAddons(await fetchDriverRoute(date)));
   }catch(e){return e instanceof DriverRouteError?error(e.message,e.status):busy();}
@@ -103,6 +106,10 @@ export async function POST(r:NextRequest) {
     if(b.action==="add-on"){
       if(new URL(r.url).origin!=="https://www.tropikavokado.sk")return deny();
       return reply(await appendAddon({date:b.date,venue:b.venue,qty:b.qty,requestId:b.requestId},session.name));
+    }
+    if(b.action==="finish"){
+      if(new URL(r.url).origin!=="https://www.tropikavokado.sk")return deny();
+      return reply(await finishRoute({date:b.date,revision:b.revision,undelivered:b.undelivered},session.name));
     }
     if(b.action==="change"){
       if(!acceptablePassword(b.password,session.name)||b.current===b.password)return error("Vyber odlišné heslo s aspoň 14 znakmi bez prihlasovacieho mena.",400);
