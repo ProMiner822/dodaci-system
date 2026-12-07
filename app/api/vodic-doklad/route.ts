@@ -84,7 +84,7 @@ export async function POST(r:NextRequest){
           const pdf=await generateDeliveryPDF(prepared.data);
           return reply({state:"ready",draft:prepared.draft,proof:prepared.approval,pdf:Buffer.from(pdf).toString("base64")});
         }
-        if(b.proof!==prepared.approval)return error("Údaje sa zmenili. Priprav nový náhľad a znova ho skontroluj.",409);
+        if(b.proof!==prepared.approval)return error("Údaje sa zmenili. Obnov rozvoz, skontroluj kusy a priprav nový náhľad.",409);
         return reply({state:await sendLiveNote(b.stop,prepared)});
       }catch(e){return liveFailure(e);}
     }

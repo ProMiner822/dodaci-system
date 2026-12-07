@@ -4,7 +4,8 @@ import { verifyToken, SESSION_COOKIE } from "@/lib/auth";
 import { acceptablePassword, activate, changeDriverPassword, createEnrollment, driverLogin,
   enrollmentStates, initializeDispatchConnector, isDriverUser, portalCookie, portalMaxAge, portalSession, portalToken } from "@/lib/driver-portal";
 
-import { driverProgress } from "@/lib/driver-live-note";
+import { addonChoices, addonFields, appendAddon, routeWithAddons } from "@/lib/driver-addons";
+import { DriverRouteError } from "@/lib/driver-route-records";
 import { driverDate, driverToday, fetchDriverRoute } from "@/lib/driver-route";
 
 export const runtime="nodejs";
@@ -28,6 +29,7 @@ const forms=z.discriminatedUnion("action",[
   z.object({action:z.literal("login"),name:loginName,password}).strict(),
   z.object({action:z.literal("change"),current:password,password}).strict(),
   z.object({action:z.literal("connect")}).strict(),
+  z.object({action:z.literal("add-on"),...addonFields}).strict(),
   z.object({action:z.literal("logout")}).strict()
 ]);
 const noCacheSecure={httpOnly:true,secure:true,sameSite:"strict" as const,path:"/",maxAge:portalMaxAge};
@@ -64,11 +66,11 @@ export async function GET(r:NextRequest) {
     if(!session)return error("Prihlás sa do rozvozu.",401);
     if(mode==="session")return reply({name:session.name,role:session.role});
     const date=url.searchParams.get("date")||"";
-    if(mode!=="route"||!driverDate(date))return error("Vyber platný deň.",400);
-    const plan=await fetchDriverRoute(date);
-    const progress=await driverProgress(date,plan.stops.map(s=>s.venue)).catch(()=>null);
-    return reply({...plan,progress});
-  }catch{return busy();}
+    if(!driverDate(date))return error("Vyber platný deň.",400);
+    if(mode==="add-ons")return reply({venues:await addonChoices(date)});
+    if(mode!=="route")return error("Vyber platný deň.",400);
+    return reply(await routeWithAddons(await fetchDriverRoute(date)));
+  }catch(e){return e instanceof DriverRouteError?error(e.message,e.status):busy();}
 }
 export async function POST(r:NextRequest) {
   try{
@@ -98,11 +100,15 @@ export async function POST(r:NextRequest) {
     }
     const session=await portalSession(r.cookies.get(portalCookie)?.value);
     if(!session)return deny();
+    if(b.action==="add-on"){
+      if(new URL(r.url).origin!=="https://www.tropikavokado.sk")return deny();
+      return reply(await appendAddon({date:b.date,venue:b.venue,qty:b.qty,requestId:b.requestId},session.name));
+    }
     if(b.action==="change"){
       if(!acceptablePassword(b.password,session.name)||b.current===b.password)return error("Vyber odlišné heslo s aspoň 14 znakmi bez prihlasovacieho mena.",400);
       const result=await changeDriverPassword(session.name,b.current,b.password,session.version);
       return result.state==="ok"?await setSession(session.name,result.version):invalid();
     }
     return deny();
-  }catch{return busy();}
+  }catch(e){return e instanceof DriverRouteError?error(e.message,e.status):busy();}
 }

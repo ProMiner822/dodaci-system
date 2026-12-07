@@ -1,9 +1,10 @@
 "use client";
 import { useEffect, useState } from "react";
+import { AddonForm } from "./addon-form";
 import { RouteOverview } from "./route-overview";
 import { RouteSignature } from "./test-signature";
 type Session={name:string;role:"owner"|"driver"};
-type Stop={venue:string;address:string;qty:number};
+type Stop={venue:string;address:string;qty:number;extraQty?:number};
 type Progress=Record<string,"sending"|"sent"|"review">;
 const box="rounded-2xl border border-[#d7e4dc] bg-white p-5";
 const field="w-full rounded-lg border border-[#adc3b6] bg-white px-3 py-2 text-[#172b25]";
@@ -24,6 +25,7 @@ function StopList({stops,test=false,controls}:{stops:Stop[];test?:boolean;contro
         {test&&<span className="rounded-full bg-[#ddf4a9] px-2 py-1 text-[11px] font-bold text-[#153b2c]">TEST</span>}
       </div>
       {s.address&&<p>{s.address}</p>}<p>{qtyText(s.qty)}</p>
+      {!!s.extraQty&&<p className="text-sm font-semibold">Doobjednané: +{s.extraQty} ks <span className="font-normal">· Pôvodne {s.qty-s.extraQty} ks</span></p>}
       {controls?.(s)}
     </li>)}</ol>
   </>;
@@ -37,6 +39,7 @@ export default function DriverPortal(){
   const [demo,setDemo]=useState(false),[testSent,setTestSent]=useState(false);
   const [setup,setSetup]=useState(""),[date,setDate]=useState(()=>day()),[stops,setStops]=useState<Stop[]>([]),[closed,setClosed]=useState(false),[refresh,setRefresh]=useState(0);
   const [progress,setProgress]=useState<Progress|null>({}),[orders,setOrders]=useState<number|undefined>();
+  const [addonNotice,setAddonNotice]=useState<{date:string;text:string}|null>(null);
   const [loaded,setLoaded]=useState(""),[routeError,setRouteError]=useState(""),[error,setError]=useState(""),[note,setNote]=useState(""),[busy,setBusy]=useState(false);
   const [current,setCurrent]=useState(""),[next,setNext]=useState("");
   useEffect(()=>{
@@ -80,7 +83,7 @@ export default function DriverPortal(){
         <button className={primary} disabled={busy}>{setup?"Aktivovať účet":"Prihlásiť sa"}</button>
       </form>:<>
         <section className={box+" space-y-4"}>
-          <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-xl font-bold">{demo?"Dnešný skúšobný rozvoz":date===day()?"Dnešný rozvoz":"Rozvoz na vybraný deň"}</h2><button disabled={busy} className="underline" onClick={()=>void run(async()=>{await api("/api/vodic",{action:"logout"});setUser(null);setStops([]);setLoaded("");setTestSent(false);})}>Odhlásiť sa</button></div>
+          <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-xl font-bold">{demo?"Dnešný skúšobný rozvoz":date===day()?"Dnešný rozvoz":"Rozvoz na vybraný deň"}</h2><button disabled={busy} className="underline" onClick={()=>void run(async()=>{await api("/api/vodic",{action:"logout"});setUser(null);setAddonNotice(null);setStops([]);setLoaded("");setTestSent(false);})}>Odhlásiť sa</button></div>
           {demo?<div className="space-y-4">
             <RouteOverview venues={[testStop.venue]} done={testSent?1:0} orderCount={1} />
             <p className="rounded-lg border border-[#d1dca2] bg-[#f3f8dc] p-3 text-sm">Skúška na dnes ({new Intl.DateTimeFormat("sk-SK").format(new Date(day()+"T12:00:00Z"))}). Táto zastávka sa nepočíta do skutočných objednávok.</p>
@@ -99,6 +102,11 @@ export default function DriverPortal(){
                 done={closed&&date===day()&&progress?Object.values(progress).filter(s=>s==="sent").length:undefined}
                 remaining={progress?stops.filter(s=>progress[s.venue]!=="sent").map(s=>s.venue):undefined}
                 orderCount={orders} />
+              {addonNotice?.date===date&&<p role="status" className="rounded-lg bg-[#edf5ed] p-3 text-sm font-semibold">{addonNotice.text}</p>}
+              {closed&&date===day()&&<AddonForm key={date} date={date} onAdded={result=>{
+                setAddonNotice({date,text:`${result.venue}: pridaných +${result.added} ks. Celkom ${result.total} ks.`});
+                setRefresh(n=>n+1);
+              }} />}
               {closed&&date===day()&&progress===null&&<p className="text-sm">Stav odoslania sa nepodarilo načítať. Pri zastávke ho môžeš overiť.</p>}
               <StopList stops={stops} controls={s=>closed&&date===day()?<RouteSignature
                 key={date+"|"+s.venue} stop={{date,venue:s.venue,ordered:s.qty}} initial={progress?.[s.venue]}

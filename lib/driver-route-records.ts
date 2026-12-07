@@ -1,0 +1,66 @@
+import { createHash } from "node:crypto";
+import { get, list, put } from "@vercel/blob";
+import { z } from "zod";
+import { readPortalJson } from "./driver-portal";
+
+const prefix="dodaci-system/driver-route-notes-v1/";
+export const normalizeVenue=(s:string)=>s.trim().toLocaleLowerCase("sk").normalize("NFD").replace(/\p{Diacritic}/gu,"").replace(/\s+/gu," ");
+export const venueKey=(venue:string)=>createHash("sha256").update(normalizeVenue(venue)).digest("hex").slice(0,20);
+const root=(date:string,venue:string)=>prefix+date+"/"+venueKey(venue);
+export const receiptPath=(date:string,venue:string)=>root(date,venue)+".pdf";
+const recordPath=(date:string,venue:string)=>root(date,venue)+".json";
+export const maxAddition=2000;
+export const maxRouteStopQty=100000;
+const addition=z.object({id:z.uuid(),qty:z.number().int().min(1).max(maxAddition),at:z.number(),by:z.string().min(1).max(30)});
+const schema=z.object({
+  state:z.enum(["ready","sending","sent","review"]),created:z.number(),messageId:z.string().optional(),
+  venue:z.string().min(1).max(100).optional(),address:z.string().max(180).optional(),additions:z.array(addition).max(100).optional(),
+});
+export type RouteRecord=z.infer<typeof schema>;
+export type RouteRecordSnapshot=Awaited<ReturnType<typeof readRouteRecord>>;
+export type RouteProgress=Exclude<RouteRecord["state"],"ready">;
+export class DriverRouteError extends Error{
+  constructor(message:string,public status=409){super(message);}
+}
+export const routeState=(value?:RouteRecord)=>!value?"ready":value.state==="sending"&&Date.now()-value.created>240000?"review":value.state;
+export const extraQty=(value?:RouteRecord)=>value?.additions?.reduce((total,entry)=>total+entry.qty,0)??0;
+
+async function read(path:string){
+  const r=await readPortalJson<unknown>(path);
+  return r?{value:schema.parse(r.value),etag:r.etag}:null;
+}
+export const readRouteRecord=(date:string,venue:string)=>read(recordPath(date,venue));
+export async function writeRouteRecord(date:string,venue:string,record:RouteRecord,etag?:string){
+  return put(recordPath(date,venue),JSON.stringify(record),{
+    access:"private",allowOverwrite:!!etag,addRandomSuffix:false,...(etag?{ifMatch:etag}:{}),
+    contentType:"application/json",abortSignal:AbortSignal.timeout(6000),
+  });
+}
+export async function routeRecords(date:string){
+  const datePrefix=prefix+date+"/";
+  const listing=await list({prefix:datePrefix,limit:800,abortSignal:AbortSignal.timeout(6000)});
+  if(listing.hasMore)throw Error("Too many route records");
+  const suffix=/^([0-9a-f]{20})\.json$/;
+  const paths=listing.blobs.flatMap(b=>{
+    const f=suffix.exec(b.pathname.slice(datePrefix.length));
+    return f?[{path:b.pathname,key:f[1]}]:[];
+  });
+  const result=new Map<string,RouteRecord>();
+  for(let i=0;i<paths.length;i+=8){
+    await Promise.all(paths.slice(i,i+8).map(async p=>{
+      const r=await read(p.path);
+      if(!r||(r.value.venue&&venueKey(r.value.venue)!==p.key)||(r.value.additions?.length&&!r.value.venue))
+        throw Error("Route record unavailable");
+      result.set(p.key,r.value);
+    }));
+  }
+  return result;
+}
+const historyItem=z.object({date:z.string(),company:z.string(),status:z.string().optional()});
+export async function legacyReceipts(date:string){
+  const existing=await get("dodaci-system/history.json",{access:"private",useCache:false,abortSignal:AbortSignal.timeout(6000)});
+  if(!existing)return new Set<string>();
+  if(existing.statusCode!==200||!existing.stream||existing.blob.size>2_000_000)throw Error("History not available");
+  const history=z.array(historyItem).max(2000).parse(await new Response(existing.stream).json());
+  return new Set(history.filter(h=>h.date===date&&h.status!=="failed").map(h=>normalizeVenue(h.company)));
+}
