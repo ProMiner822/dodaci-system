@@ -1,5 +1,5 @@
 "use client";
-import {useEffect,useRef,useState} from "react";
+import {useEffect,useLayoutEffect,useRef,useState} from "react";
 import type {PointerEvent} from "react";
 type Draft={to:string;from:string;subject:string;text:string;filename:string};
 type State="ready"|"sending"|"sent"|"review";
@@ -7,11 +7,12 @@ const path="/api/vodic-doklad";
 const primary="rounded-lg bg-[#153b2c] px-4 py-2 font-semibold text-white disabled:opacity-50";
 const secondary="rounded-lg border border-[#adc3b6] px-3 py-2 text-sm font-semibold disabled:opacity-50";
 export function CubiconTestSignature({onSent}:{onSent:()=>void}){
-  const [shown,setShown]=useState(false),[ink,setInk]=useState(false),[drawing,setDrawing]=useState(false);
+  const [signing,setSigning]=useState(false),[ink,setInk]=useState(false),[drawing,setDrawing]=useState(false);
   const [draft,setDraft]=useState<Draft|null>(null),[status,setStatus]=useState<State|null>(null);
   const [preview,setPreview]=useState(""),[approval,setApproval]=useState(false);
   const [error,setError]=useState(""),[busy,setBusy]=useState(false);
   const canvas=useRef<HTMLCanvasElement>(null),active=useRef<number|null>(null);
+  const dialog=useRef<HTMLDialogElement>(null),launch=useRef<HTMLButtonElement>(null);
   const pending=useRef(false);
   async function checkStatus(){
     try{
@@ -29,38 +30,86 @@ export function CubiconTestSignature({onSent}:{onSent:()=>void}){
     if(!preview)return;
     return ()=>URL.revokeObjectURL(preview);
   },[preview]);
-  useEffect(()=>{
-    if(!shown||!canvas.current)return;
-    const pad=canvas.current;
-    const stop=(e:TouchEvent)=>{if(e.cancelable)e.preventDefault();};
-    pad.addEventListener("touchstart",stop,{passive:false});
-    pad.addEventListener("touchmove",stop,{passive:false});
-    return ()=>{pad.removeEventListener("touchstart",stop);pad.removeEventListener("touchmove",stop);};
-  },[shown]);
-  useEffect(()=>{
-    if(!drawing)return;
-    const stop=(e:WheelEvent)=>{if(e.cancelable)e.preventDefault();};
-    window.addEventListener("wheel",stop,{passive:false,capture:true});
-    return ()=>window.removeEventListener("wheel",stop,true);
-  },[drawing]);
-  function point(e:PointerEvent<HTMLCanvasElement>){
-    const c=e.currentTarget, r=c.getBoundingClientRect();
-    return [(e.clientX-r.left)*c.width/r.width,(e.clientY-r.top)*c.height/r.height] as const;
+  // Keep the entire page fixed for the duration of the signature, including
+  // iOS Safari's edge bounce. Lock before opening, then restore the exact offset.
+  useLayoutEffect(()=>{
+    if(!signing||!canvas.current||!dialog.current)return;
+    const pad=canvas.current,modal=dialog.current,button=launch.current;
+    const html=document.documentElement,body=document.body;
+    const x=window.scrollX,y=window.scrollY;
+    const oldHtml=html.style.cssText,oldBody=body.style.cssText;
+    const block=(e:Event)=>{if(e.cancelable)e.preventDefault();};
+    let finger:number|null=null;
+    const start=(e:TouchEvent)=>{
+      block(e);
+      if(finger!==null||active.current!==null||!e.changedTouches.length)return;
+      const t=e.changedTouches[0];finger=t.identifier;
+      startStroke(pad,t.clientX,t.clientY);
+    };
+    const move=(e:TouchEvent)=>{
+      block(e);
+      const t=Array.from(e.changedTouches).find(t=>t.identifier===finger);
+      if(t)extendStroke(pad,t.clientX,t.clientY);
+    };
+    const end=(e:TouchEvent)=>{
+      if(Array.from(e.changedTouches).some(t=>t.identifier===finger)){
+        finger=null;setDrawing(false);
+      }
+    };
+    const options={passive:false} as const;
+    pad.addEventListener("touchstart",start,options);
+    pad.addEventListener("touchmove",move,options);
+    pad.addEventListener("touchend",end);
+    pad.addEventListener("touchcancel",end);
+    document.addEventListener("touchmove",block,{capture:true,passive:false});
+    document.addEventListener("wheel",block,{capture:true,passive:false});
+    Object.assign(html.style,{overflow:"hidden",overscrollBehavior:"none",scrollBehavior:"auto"});
+    Object.assign(body.style,{position:"fixed",top:`-${y}px`,left:`-${x}px`,width:"100%",overflow:"hidden",overscrollBehavior:"none"});
+    modal.showModal();
+    return ()=>{
+      pad.removeEventListener("touchstart",start);
+      pad.removeEventListener("touchmove",move);
+      pad.removeEventListener("touchend",end);
+      pad.removeEventListener("touchcancel",end);
+      document.removeEventListener("touchmove",block,true);
+      document.removeEventListener("wheel",block,true);
+      active.current=null;
+      modal.close();
+      body.style.cssText=oldBody;
+      window.scrollTo({left:x,top:y,behavior:"instant"});
+      html.style.cssText=oldHtml;
+      if(button?.isConnected)button.focus({preventScroll:true});
+    };
+  },[signing]);
+  function point(c:HTMLCanvasElement,x:number,y:number){
+    const r=c.getBoundingClientRect();
+    return [(x-r.left)*c.width/r.width,(y-r.top)*c.height/r.height] as const;
   }
-  function touchStart(e:PointerEvent<HTMLCanvasElement>){
-    if(busy||!e.isPrimary||e.button!==0||active.current!==null)return;
-    e.preventDefault();setPreview("");setApproval(false);
-    const c=e.currentTarget,ctx=c.getContext("2d");if(!ctx)return;
-    active.current=e.pointerId;setDrawing(true);c.setPointerCapture(e.pointerId);
+  function startStroke(c:HTMLCanvasElement,x:number,y:number){
+    const ctx=c.getContext("2d");if(!ctx)return;
+    setPreview("");setApproval(false);setDrawing(true);
     ctx.strokeStyle="#153b2c";ctx.lineWidth=5;ctx.lineCap="round";ctx.lineJoin="round";
-    ctx.beginPath();ctx.moveTo(...point(e));
+    ctx.beginPath();ctx.moveTo(...point(c,x,y));
   }
-  function touchMove(e:PointerEvent<HTMLCanvasElement>){
+  function extendStroke(c:HTMLCanvasElement,x:number,y:number){
+    const ctx=c.getContext("2d");if(!ctx)return;
+    ctx.lineTo(...point(c,x,y));ctx.stroke();setInk(true);
+  }
+  function pointerStart(e:PointerEvent<HTMLCanvasElement>){
+    if(e.pointerType==="touch"||!e.isPrimary||e.button!==0||active.current!==null)return;
+    e.preventDefault();
+    const c=e.currentTarget;
+    active.current=e.pointerId;c.setPointerCapture(e.pointerId);
+    startStroke(c,e.clientX,e.clientY);
+  }
+  function pointerMove(e:PointerEvent<HTMLCanvasElement>){
     if(e.pointerId!==active.current)return;
-    const ctx=e.currentTarget.getContext("2d");if(!ctx)return;
-    e.preventDefault();ctx.lineTo(...point(e));ctx.stroke();setInk(true);
+    e.preventDefault();extendStroke(e.currentTarget,e.clientX,e.clientY);
   }
   function finish(e:PointerEvent<HTMLCanvasElement>){if(e.pointerId===active.current){active.current=null;setDrawing(false);}}
+  function closePad(){
+    setDrawing(false);setSigning(false);
+  }
   function clear(){
     const c=canvas.current;c?.getContext("2d")?.clearRect(0,0,c.width,c.height);
     active.current=null;setDrawing(false);setInk(false);setPreview("");setApproval(false);setError("");
@@ -95,14 +144,25 @@ export function CubiconTestSignature({onSent}:{onSent:()=>void}){
     finally{pending.current=false;setBusy(false);}
   }
   return <div className="mt-3 space-y-3">
-    {!shown?<button type="button" className={primary} onClick={()=>setShown(true)}>Podpísať dodací list</button>:<>
-      <label id="cubicon-pilot-sign" className="block font-semibold">Skúšobný podpis</label>
-      <canvas ref={canvas} aria-labelledby="cubicon-pilot-sign" width="900" height="300"
-        className="h-[138px] w-full touch-none select-none overscroll-contain rounded-lg border border-dashed border-[#adc3b6] bg-white"
-        style={{touchAction:"none",WebkitTouchCallout:"none"}}
-        onPointerDown={touchStart} onPointerMove={touchMove}
-        onPointerUp={finish} onPointerCancel={finish} onLostPointerCapture={finish}/>
-      <div className="flex flex-wrap gap-2"><button type="button" disabled={busy} className={secondary} onClick={clear}>Vymazať podpis</button>
+    <button ref={launch} type="button" disabled={busy} className={primary} onClick={()=>setSigning(true)}>{ink?"Upraviť podpis":"Podpísať dodací list"}</button>
+    <dialog ref={dialog} onCancel={e=>{e.preventDefault();closePad();}} aria-labelledby="cubicon-pilot-sign"
+      className="fixed inset-0 m-auto max-h-none w-[calc(100%-1.5rem)] max-w-lg touch-none select-none overflow-hidden overscroll-none rounded-2xl border border-[#d7e4dc] bg-[#f3f8f3] p-3 text-[#172b25] backdrop:bg-[#11261f]/65">
+      <div className="space-y-2">
+        <h3 id="cubicon-pilot-sign" className="font-semibold">Skúšobný podpis</h3>
+        <canvas ref={canvas} aria-labelledby="cubicon-pilot-sign" width="900" height="300"
+          className="block h-[clamp(72px,31dvh,180px)] w-full touch-none select-none overscroll-none rounded-lg border border-dashed border-[#adc3b6] bg-white"
+          style={{touchAction:"none",WebkitTouchCallout:"none",WebkitUserSelect:"none"}}
+          onPointerDown={pointerStart} onPointerMove={pointerMove}
+          onPointerUp={finish} onPointerCancel={finish} onLostPointerCapture={finish}/>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={primary} disabled={!ink||drawing} onClick={closePad}>Použiť podpis</button>
+          <button type="button" className={secondary} onClick={clear}>Vymazať podpis</button>
+          <button type="button" className={secondary} onClick={closePad}>Zavrieť</button>
+        </div>
+      </div>
+    </dialog>
+    {ink&&<>
+      <div className="flex flex-wrap gap-2">
         <button type="button" disabled={!ink||drawing||busy} className={secondary} onClick={()=>void submit("preview")}>Pripraviť zelené PDF</button>
         {preview&&<a href={preview} download="Tropic-Cubicon-TEST-30.pdf" className={secondary}>Otvoriť PDF</a>}
       </div>

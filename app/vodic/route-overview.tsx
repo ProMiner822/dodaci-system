@@ -43,7 +43,7 @@ export function RouteOverview({venues,done}:{venues:string[];done?:number}){
   };
   return <div className="space-y-2">
     <div className="grid grid-cols-2 gap-3 rounded-xl bg-[#153b2c] px-4 py-4 text-white">
-      <div><p className="text-sm text-[#d4e6d8]">{done===undefined?"Zastávky":"Vybavené zastávky"}</p><p className="mt-1 text-[24px] font-bold">{done===undefined?venues.length:handled+" / "+venues.length}</p></div>
+      <div><p className="text-sm text-[#d4e6d8]">{done===undefined?"Zastávky":"Vybavené zastávky"}</p><p className="mt-1 text-[24px] font-bold">{done===undefined?venues.length:handled+" / "+venues.length}</p>{done!==undefined&&<p className="text-xs text-[#d4e6d8]">Počet objednávok: {venues.length}</p>}</div>
       <div><p className="text-sm text-[#d4e6d8]">Odhad do konca</p><p className="mt-1 text-[24px] font-bold">{min?"cca ":""}{eta}</p></div>
     </div>
     {min>0&&<>
