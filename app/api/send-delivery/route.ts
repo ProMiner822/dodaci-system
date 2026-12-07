@@ -1,3 +1,5 @@
+import { GREEN_PDF_VERSION } from "@/lib/pdf";
+import type { DeliveryPayload } from "@/lib/types";
 import { NextResponse } from "next/server";
 import { deliveryPayloadSchema } from "@/lib/schemas";
 import { calculateDeliveryPrices } from "@/lib/calculations";
@@ -20,7 +22,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const body = parsed.data;
+    const body: DeliveryPayload = {...parsed.data, ...(skipHistory ? {} : {pdfVersion: GREEN_PDF_VERSION})};
 
     // Recalculate financial totals server-side to prevent manipulation
     const calc = calculateDeliveryPrices(body.quantity, body.priceWithVat, VAT_RATE);

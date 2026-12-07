@@ -18,7 +18,7 @@ export async function POST(
       );
     }
 
-    const { messageId } = await sendDeliveryEmail(payload);
+    const { messageId } = await sendDeliveryEmail(payload, { archived: true });
     return NextResponse.json({ ok: true, messageId });
   } catch (error) {
     console.error("RESEND ERROR:", error instanceof Error ? error.message : error);

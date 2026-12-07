@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import type { Company, Supplier, DeliveryCalculations } from "@/lib/types";
-import { formatNum, formatDateSK } from "@/lib/formatting";
+import { formatEUR, formatDateSK } from "@/lib/formatting";
 import DocumentModal from "./DocumentModal";
 
 interface DeliveryPreviewProps {
@@ -188,154 +188,79 @@ export function PreviewContent({
   priceWithVat,
   signatureData,
 }: DeliveryPreviewProps) {
+  const rows = [
+    { title: "Avokádo Hass", count: quantity, price: priceWithVat, net: calculations.totalWithoutVat, tax: calculations.vatAmount, total: calculations.totalWithVat },
+    ...(freeQuantity > 0 ? [{ title: "Avokádo Hass grátis", count: freeQuantity, price: 0, net: 0, tax: 0, total: 0 }] : []),
+  ];
   return (
-    <>
-      {/* Top: Supplier + Document header */}
-      <div className="grid min-h-[370px] grid-cols-[1fr_1px_0.9fr] gap-6">
-        {/* Supplier */}
-        <div className="text-[14px] leading-relaxed">
-          <div className="font-bold">Dodávateľ</div>
-          <div className="text-[16px] font-bold">{supplier.name}</div>
-          <div>{supplier.address1}</div>
-          <div>{supplier.address2}</div>
-          <div>{supplier.country}</div>
-          <div className="mt-4">
-            IČO: {supplier.ico} &nbsp;&nbsp;&nbsp; IČ DPH: {supplier.icdph}
-            &nbsp;&nbsp;&nbsp; DIČ: {supplier.dic}
+    <div className="text-[#172b25]">
+      <header className="rounded-2xl bg-[#153b2c] px-5 py-5 text-white">
+        <p className="text-xs font-bold tracking-widest text-[#ddf4a9]">TROPIC AVOKÁDA</p>
+        <div className="mt-2 flex flex-wrap items-end justify-between gap-5">
+          <div>
+            <h2 className="text-[34px] font-bold">Dodací list</h2>
+            <p className="break-all text-sm text-[#d4e6d8]">Číslo dokladu: {deliveryNumber}</p>
           </div>
-          <div className="mt-7">
-            <span className="font-bold">Kontaktné údaje</span>
-          </div>
-          <div className="mt-2">E-mail: {supplier.email}</div>
-          <div>Telefón: {supplier.phone}</div>
+          <div className="text-sm"><p className="text-[#d4e6d8]">Dátum dodania</p><p className="font-bold">{formatDateSK(date)}</p></div>
         </div>
-
-        {/* Divider */}
-        <div className="bg-gray-300" aria-hidden="true" />
-
-        {/* Right: Document label + Recipient */}
-        <div className="relative text-[14px] leading-relaxed">
-          <div className="mb-2.5 text-center text-[22px] font-bold">
-            Dodací list
-          </div>
-          <div className="mx-auto w-[220px] border-2 border-gray-300 p-3 text-center text-[16px] font-bold">
-            k faktúre č. {deliveryNumber}
-          </div>
-          <div
-            className="mx-auto mt-2 h-[18px] w-[140px]"
-            style={{
-              background:
-                "repeating-linear-gradient(90deg,#000 0 3px,#fff 3px 5px)",
-            }}
-            aria-hidden="true"
-          />
-
-          <div className="mt-[120px]">
-            <div className="font-bold">Odberateľ</div>
-            <div className="text-[16px] font-bold">{customerName}</div>
-            <div>{selectedCompany?.address}</div>
-            <div>Slovensko</div>
-            <div className="mt-2.5">
-              IČO: {selectedCompany?.ico} &nbsp;&nbsp;&nbsp; IČ DPH:{" "}
-              {selectedCompany?.icdph}
-            </div>
-            <div>DIČ: {selectedCompany?.dic}</div>
-          </div>
-        </div>
-      </div>
-
-      {/* Payment + Currency */}
-      <div className="mt-4 flex gap-10 text-[14px]">
+      </header>
+      <div className="my-7 grid grid-cols-2 gap-6 break-words border-b border-[#dde7df] pb-5 text-sm text-[#4b6155]">
         <div>
-          <span>Spôsob úhrady:</span> <strong>Prevodom</strong>
+          <p className="text-xs font-bold tracking-wide">DODÁVATEĽ</p>
+          <p className="my-1 text-[16px] font-bold text-[#172b25]">{supplier.name}</p>
+          <p>{supplier.address1}</p><p>{supplier.address2}</p><p>{supplier.country}</p>
+          <p>IČO: {supplier.ico} · DIČ: {supplier.dic}</p><p>IČ DPH: {supplier.icdph}</p>
+          <p>{supplier.email} · {supplier.phone}</p>
         </div>
-        <div>
-          <span>Mena:</span> <strong>EUR</strong>
+        <div className="border-l border-[#dde7df] pl-5">
+          <p className="text-xs font-bold tracking-wide">ODBERATEĽ</p>
+          <p className="my-1 text-[16px] font-bold text-[#172b25]">{customerName}</p>
+          {selectedCompany?.address && <p>{selectedCompany.address}</p>}
+          {selectedCompany?.ico && <p>IČO: {selectedCompany.ico}</p>}
+          {selectedCompany?.dic && <p>DIČ: {selectedCompany.dic}</p>}
+          {selectedCompany?.icdph && <p>IČ DPH: {selectedCompany.icdph}</p>}
+          {selectedCompany?.email && <p>{selectedCompany.email}</p>}
         </div>
       </div>
-
-      {/* Date box */}
-      <div className="mt-4 border-2 border-gray-300 p-3.5 text-[14px]">
-        <div className="font-bold">Dátum</div>
-        <div className="mt-3 flex flex-wrap items-center gap-3">
-          <span>vystavenia:</span>
-          <strong>{formatDateSK(date)}</strong>
-          <span className="ml-8">dodania:</span>
-          <strong>{formatDateSK(date)}</strong>
-        </div>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-[16px] font-bold">Položky dodávky</h3>
+        <p className="text-sm font-bold">Dodané spolu: {quantity + freeQuantity} ks</p>
       </div>
-
-      {/* Items table */}
-      <table className="mt-8 w-full border-collapse text-[13px]">
+      <table className="w-full border-collapse text-[13px]">
         <caption className="sr-only">Položky dodacieho listu</caption>
-        <thead>
-          <tr>
-            <th className="border-b border-gray-300 bg-gray-100 p-2 text-left">
-              Označenie dodávky
-            </th>
-            <th className="border-b border-gray-300 bg-gray-100 p-2 text-right">
-              Počet
-            </th>
-            <th className="border-b border-gray-300 bg-gray-100 p-2 text-right">
-              m. j.
-            </th>
-            <th className="border-b border-gray-300 bg-gray-100 p-2 text-right">
-              Cena/ks
-            </th>
-            <th className="border-b border-gray-300 bg-gray-100 p-2 text-right">
-              DPH %
-            </th>
-            <th className="border-b border-gray-300 bg-gray-100 p-2 text-right">
-              Bez DPH
-            </th>
-            <th className="border-b border-gray-300 bg-gray-100 p-2 text-right">
-              DPH
-            </th>
-            <th className="border-b border-gray-300 bg-gray-100 p-2 text-right">
-              Spolu
-            </th>
-          </tr>
-        </thead>
+        <thead className="bg-[#edf5ed]"><tr>
+          {["Položka", "Počet", "Cena/ks", "Bez DPH", "DPH", "Spolu"].map((h,i) => <th key={h} scope="col" className={i?"p-2 text-right":"p-2 text-left"}>{h}</th>)}
+        </tr></thead>
         <tbody>
-          <tr>
-            <td className="border-b border-gray-200 p-2 text-left">Avokado hass</td>
-            <td className="border-b border-gray-200 p-2 text-right">{formatNum(quantity)}</td>
-            <td className="border-b border-gray-200 p-2 text-right">ks</td>
-            <td className="border-b border-gray-200 p-2 text-right">{formatNum(priceWithVat)}</td>
-            <td className="border-b border-gray-200 p-2 text-right">19</td>
-            <td className="border-b border-gray-200 p-2 text-right">{formatNum(calculations.totalWithoutVat)}</td>
-            <td className="border-b border-gray-200 p-2 text-right">{formatNum(calculations.vatAmount)}</td>
-            <td className="border-b border-gray-200 p-2 text-right font-bold">{formatNum(calculations.totalWithVat)}</td>
-          </tr>
-          <tr>
-            <td className="border-b border-gray-200 p-2 text-left">Avokado hass</td>
-            <td className="border-b border-gray-200 p-2 text-right">{formatNum(freeQuantity)}</td>
-            <td className="border-b border-gray-200 p-2 text-right">ks</td>
-            <td className="border-b border-gray-200 p-2 text-right">{formatNum(0)}</td>
-            <td className="border-b border-gray-200 p-2 text-right">19</td>
-            <td className="border-b border-gray-200 p-2 text-right">{formatNum(0)}</td>
-            <td className="border-b border-gray-200 p-2 text-right">{formatNum(0)}</td>
-            <td className="border-b border-gray-200 p-2 text-right font-bold">{formatNum(0)}</td>
-          </tr>
+          {rows.map(r => <tr key={r.title} className="border-b border-[#dde7df]">
+            <th scope="row" className="py-3 pl-2 text-left">{r.title}</th>
+            <td className="p-2 text-right">{r.count} ks</td>
+            {[r.price,r.net,r.tax,r.total].map((v,i) => <td key={i} className={"p-2 text-right "+(i===3?"font-bold":"")}>{formatEUR(v)}</td>)}
+          </tr>)}
         </tbody>
       </table>
-
-      {/* Signature area */}
-      <div className="mt-16 flex items-start justify-between gap-6">
-        <div>
-          <div className="font-bold">Prevzal</div>
-          <div className="mt-2 w-[200px] border-b-[3px] border-dotted border-black" />
-          <div className="mt-4 font-bold">Dňa</div>
-          <div className="mt-2 w-[200px] border-b-[3px] border-dotted border-black" />
+      <div className="mt-6 grid grid-cols-2 gap-6 text-sm">
+        <div className="rounded-lg bg-[#edf5ed] p-3">
+          <p className="text-xs font-bold tracking-wide">ROZPIS KUSOV</p>
+          <p className="mt-2 font-bold">{quantity} ks platených</p>
+          {freeQuantity>0 && <p>{freeQuantity} ks grátis</p>}
         </div>
-        {signatureData ? (
-          <img
-            src={signatureData}
-            alt={`Podpis zákazníka - ${customerName}`}
-            className="h-[55px] w-[150px] border border-gray-300 object-contain"
-          />
-        ) : null}
+        <div>
+          <p className="flex justify-between gap-2"><span>Suma bez DPH</span><span>{formatEUR(calculations.totalWithoutVat)}</span></p>
+          <p className="flex justify-between gap-2"><span>DPH</span><span>{formatEUR(calculations.vatAmount)}</span></p>
+          <p className="mt-2 flex flex-wrap justify-between gap-2 rounded-lg bg-[#153b2c] p-3 font-bold text-white"><span>Suma spolu</span><span className="text-lg text-[#ddf4a9]">{formatEUR(calculations.totalWithVat)}</span></p>
+        </div>
       </div>
-    </>
+      <div className="mt-9 border-t border-[#dde7df] pt-4 text-sm">
+        <p className="mb-2 text-xs font-bold tracking-wide text-[#4b6155]">POTVRDENIE PREVZATIA</p>
+        <div className="grid min-h-14 grid-cols-[1.4fr_1fr] items-center gap-6 font-bold">
+          <div className="flex items-center gap-3">
+            <span>Prevzal:</span>
+            {signatureData ? <img src={signatureData} alt={`Podpis zákazníka - ${customerName}`} className="h-12 w-36 object-contain object-left" /> : <span className="flex-1 border-b border-[#dde7df]" />}
+          </div>
+          <div className="flex items-center gap-3"><span>Dňa:</span><span className="flex-1 border-b border-[#dde7df]" /></div>
+        </div>
+      </div>
+    </div>
   );
 }

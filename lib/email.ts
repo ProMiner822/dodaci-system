@@ -1,7 +1,7 @@
 import nodemailer from "nodemailer";
 import { formatEUR, formatDateSK } from "@/lib/formatting";
 import { escapeHtml } from "@/lib/sanitize";
-import { generateDeliveryPDF } from "@/lib/pdf";
+import { generateDeliveryPDF, generateArchivedDeliveryPDF } from "@/lib/pdf";
 import type { DeliveryPayload } from "@/lib/types";
 
 // Build the CC list from the global EMAIL_CC plus any per-customer extras,
@@ -30,8 +30,9 @@ const transporter = nodemailer.createTransport({
 // and re-sends from history.
 export async function sendDeliveryEmail(
   payload: DeliveryPayload,
+  options: { archived?: boolean } = {},
 ): Promise<{ messageId: string }> {
-  const pdfBytes = await generateDeliveryPDF(payload);
+  const pdfBytes = await (options.archived ? generateArchivedDeliveryPDF(payload) : generateDeliveryPDF(payload));
   const pdfBuffer = Buffer.from(pdfBytes);
 
   const emailFrom = process.env.EMAIL_FROM ?? process.env.GMAIL_USER ?? "";

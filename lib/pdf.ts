@@ -1,3 +1,5 @@
+import { generateGreenDeliveryPDF } from "./pdf-green";
+
 import { PDFDocument, rgb } from "pdf-lib";
 import fontkit from "@pdf-lib/fontkit";
 import { formatEUR, formatDateSK } from "@/lib/formatting";
@@ -22,7 +24,7 @@ export interface PDFData {
   signatureData: string;
 }
 
-export async function generateDeliveryPDF(data: PDFData): Promise<Uint8Array> {
+export async function generateLegacyDeliveryPDF(data: PDFData): Promise<Uint8Array> {
   const pdfDoc = await PDFDocument.create();
   pdfDoc.registerFontkit(fontkit);
   const page = pdfDoc.addPage([595, 842]);
@@ -131,4 +133,15 @@ export async function generateDeliveryPDF(data: PDFData): Promise<Uint8Array> {
   }
 
   return pdfDoc.save();
+}
+
+export const GREEN_PDF_VERSION = "tropic-green-v1" as const;
+export type PDFVersion = typeof GREEN_PDF_VERSION;
+
+// New documents use the selected template; archived PDFs retain their saved layout.
+export async function generateDeliveryPDF(data: PDFData): Promise<Uint8Array> {
+  return generateGreenDeliveryPDF(data);
+}
+export async function generateArchivedDeliveryPDF(data: PDFData & { pdfVersion?: PDFVersion }): Promise<Uint8Array> {
+  return data.pdfVersion===GREEN_PDF_VERSION?generateGreenDeliveryPDF(data):generateLegacyDeliveryPDF(data);
 }

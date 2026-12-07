@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getDelivery } from "@/lib/storage";
-import { generateDeliveryPDF } from "@/lib/pdf";
+import { generateArchivedDeliveryPDF } from "@/lib/pdf";
 
 // Regenerate and download the PDF for a past delivery from its stored payload.
 export async function GET(
@@ -17,7 +17,7 @@ export async function GET(
       );
     }
 
-    const pdfBytes = await generateDeliveryPDF(payload);
+    const pdfBytes = await generateArchivedDeliveryPDF(payload);
     const safe = number.replace(/[^a-zA-Z0-9\-]/g, "");
     return new Response(Buffer.from(pdfBytes), {
       headers: {

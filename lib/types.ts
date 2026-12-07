@@ -41,6 +41,7 @@ export interface DeliveryPayload {
   vatAmount: number;
   totalWithVat: number;
   signatureData: string;
+  pdfVersion?: "tropic-green-v1";
   ccEmails?: string;
 }
 
