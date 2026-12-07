@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { verifyToken, SESSION_COOKIE } from "@/lib/auth";
-import { acceptablePassword, activate, assign, assignment, changeDriverPassword, createEnrollment, driverLogin,
-  enrollmentStates, isDriverUser, portalCookie, portalMaxAge, portalSession, portalToken, stopsSchema, validDriverDate } from "@/lib/driver-portal";
+import { acceptablePassword, activate, changeDriverPassword, createEnrollment, driverLogin,
+  enrollmentStates, initializeDispatchConnector, isDriverUser, portalCookie, portalMaxAge, portalSession, portalToken } from "@/lib/driver-portal";
+
+import { driverDate, driverToday, fetchDriverRoute } from "@/lib/driver-route";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -24,7 +26,7 @@ const forms=z.discriminatedUnion("action",[
   z.object({action:z.literal("activate"),name:loginName,token:z.string().length(43),password}).strict(),
   z.object({action:z.literal("login"),name:loginName,password}).strict(),
   z.object({action:z.literal("change"),current:password,password}).strict(),
-  z.object({action:z.literal("assign"),date:z.string().length(10),stops:stopsSchema,revision:z.string().max(300).nullable()}).strict(),
+  z.object({action:z.literal("connect")}).strict(),
   z.object({action:z.literal("logout")}).strict()
 ]);
 const noCacheSecure={httpOnly:true,secure:true,sameSite:"strict" as const,path:"/",maxAge:portalMaxAge};
@@ -50,13 +52,20 @@ export async function GET(r:NextRequest) {
   try{
     const url=new URL(r.url),mode=url.searchParams.get("mode");
     if(mode==="setup")return await legacyOwner(r)?reply({accounts:await enrollmentStates()}):deny();
+    if(mode==="connection"){
+      if(!await legacyOwner(r))return deny();
+      const date=url.searchParams.get("date")??driverToday();
+      if(!driverDate(date))return error("Vyber platný deň.",400);
+      const plan=await fetchDriverRoute(date);
+      return reply({date,closed:plan.closed,stops:plan.stops.length,pieces:plan.stops.reduce((n,s)=>n+s.qty,0)});
+    }
     const session=await portalSession(r.cookies.get(portalCookie)?.value);
     if(!session)return error("Prihlás sa do rozvozu.",401);
     if(mode==="session")return reply({name:session.name,role:session.role});
     const date=url.searchParams.get("date")||"";
-    if(mode!=="route"||!validDriverDate(date))return error("Vyber platný deň.",400);
-    const plan=await assignment(date);
-    return reply({date,stops:plan.stops,...(session.role==="owner"?{revision:plan.revision}:{})});
+    if(mode!=="route"||!driverDate(date))return error("Vyber platný deň.",400);
+    const plan=await fetchDriverRoute(date);
+    return reply(plan);
   }catch{return busy();}
 }
 export async function POST(r:NextRequest) {
@@ -67,6 +76,10 @@ export async function POST(r:NextRequest) {
     const b=parsed.data;
     if(b.action==="logout"){
       const res=reply({ok:true});res.cookies.set(portalCookie,"",{...noCacheSecure,maxAge:0});return res;
+    }
+    if(b.action==="connect"){
+      if(!await legacyOwner(r))return deny();
+      return reply(await initializeDispatchConnector());
     }
     if(b.action==="enroll"){
       if(!await legacyOwner(r)||!isDriverUser(b.name))return deny();
@@ -87,11 +100,6 @@ export async function POST(r:NextRequest) {
       if(!acceptablePassword(b.password,session.name)||b.current===b.password)return error("Vyber odlišné heslo s aspoň 14 znakmi bez prihlasovacieho mena.",400);
       const result=await changeDriverPassword(session.name,b.current,b.password,session.version);
       return result.state==="ok"?await setSession(session.name,result.version):invalid();
-    }
-    if(b.action==="assign"){
-      if(session.role!=="owner")return deny();
-      if(!validDriverDate(b.date))return error("Vyber platný deň.",400);
-      return await assign(b.date,b.stops,b.revision)?reply({ok:true}):error("Rozvoz sa medzitým zmenil. Obnov ho pred uložením.",409);
     }
     return deny();
   }catch{return busy();}

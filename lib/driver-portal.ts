@@ -1,5 +1,5 @@
 import { get, put, BlobPreconditionFailedError } from "@vercel/blob";
-import { createHash, createHmac, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, generateKeyPairSync, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { SignJWT, jwtVerify } from "jose";
 import { z } from "zod";
 
@@ -129,24 +129,27 @@ export async function portalSession(token:string|undefined){
     return {name:payload.sub,role:r.role,version:payload.version};
   }catch{return null;}
 }
-const stop=z.object({
-  venue:z.string().trim().min(1).max(100),
-  address:z.string().trim().max(180),
-  qty:z.number().int().min(1).max(99999),
+const dispatchConnectorKey=prefix+"dispatch-connector.json";
+const dispatchConnectorSchema=z.object({
+  publicKey:z.string().regex(/^[A-Za-z0-9_-]{115,130}$/),
+  privateKey:z.string().regex(/^[A-Za-z0-9_-]{160,220}$/)
 }).strict();
-export const stopsSchema=z.array(stop).max(30);
-export function validDriverDate(date:string){
-  return /^20\d\d-\d\d-\d\d$/.test(date)&&Number.isFinite(Date.parse(date))&&new Date(date).toISOString().slice(0,10)===date;
+export async function readDispatchConnector(){
+  const r=await readPortalJson<unknown>(dispatchConnectorKey);
+  return r?dispatchConnectorSchema.parse(r.value):null;
 }
-const assignmentKey=(date:string)=>prefix+"route-driver-"+date+".json";
-export const assignment=async(date:string)=>{
-  if(!validDriverDate(date))throw Error("Invalid date");
-  const r=await readPortalJson<unknown>(assignmentKey(date));
-  return r?{stops:stopsSchema.parse(r.value),revision:r.etag}:{stops:[],revision:null};
-};
-export async function assign(date:string,stops:z.infer<typeof stopsSchema>,revision:string|null){
-  if(!validDriverDate(date))return false;
-  const old=await assignment(date);
-  if(old.revision!==revision)return false;
-  return await write(assignmentKey(date),stops,old.revision??undefined);
+export async function initializeDispatchConnector(){
+  const existing=await readDispatchConnector();
+  if(existing)return {publicKey:existing.publicKey};
+  const {publicKey,privateKey}=generateKeyPairSync("ec",{
+    namedCurve:"prime256v1",
+    publicKeyEncoding:{type:"spki",format:"der"},
+    privateKeyEncoding:{type:"pkcs8",format:"der"}
+  });
+  const result={publicKey:publicKey.toString("base64url"),privateKey:privateKey.toString("base64url")};
+  if(!await write(dispatchConnectorKey,dispatchConnectorSchema.parse(result))){
+    const current=await readDispatchConnector();if(!current)throw Error("Connector unavailable");
+    return {publicKey:current.publicKey};
+  }
+  return {publicKey:result.publicKey};
 }
