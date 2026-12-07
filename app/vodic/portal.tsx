@@ -10,16 +10,32 @@ const day=(delta=0)=>{
   return new Date(Date.parse(present+"T00:00:00Z")+delta*86400000).toISOString().slice(0,10);
 };
 function crates(n:number){const c=Math.floor(n/18),r=n%18;return c?c+" "+(c===1?"bedňa":c<=4?"bedne":"bední")+(r?" + "+r+" ks":""):n+" ks";}
+const testStop:Stop={venue:"EDOKIN Cubicon",address:"Staré Grunty 24, Bratislava",qty:30};
+function qtyText(n:number){return n+" ks"+(n>=18?" · "+crates(n):"");}
+function StopList({stops,test=false}:{stops:Stop[];test?:boolean}){
+  return <>
+    <p className="font-semibold">Na naloženie: {qtyText(stops.reduce((a,b)=>a+b.qty,0))}</p>
+    {!stops.length&&<p>Na tento deň zatiaľ nie sú objednávky.</p>}
+    <ol className="space-y-3">{stops.map((s,i)=><li className="rounded-lg bg-[#edf5ed] p-3" key={s.venue}>
+      <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-bold">{i+1}. {s.venue}</p>
+        {test&&<span className="rounded-full bg-[#ddf4a9] px-2 py-1 text-[11px] font-bold text-[#153b2c]">TEST</span>}
+      </div>
+      {s.address&&<p>{s.address}</p>}<p>{qtyText(s.qty)}</p>
+    </li>)}</ol>
+  </>;
+}
 async function api(url="/api/vodic",payload?:unknown){
   const res=await fetch(url,{cache:"no-store",...(payload?{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(payload)}:{})});
   const p=await res.json();if(!res.ok)throw Error(p.error||"Akciu sa nepodarilo dokončiť.");return p;
 }
 export default function DriverPortal(){
   const [user,setUser]=useState<Session|null>(null),[checking,setChecking]=useState(true),[name,setName]=useState(""),[password,setPassword]=useState("");
+  const [demo,setDemo]=useState(false);
   const [setup,setSetup]=useState(""),[date,setDate]=useState(()=>day()),[stops,setStops]=useState<Stop[]>([]),[closed,setClosed]=useState(false),[refresh,setRefresh]=useState(0);
   const [loaded,setLoaded]=useState(""),[routeError,setRouteError]=useState(""),[error,setError]=useState(""),[note,setNote]=useState(""),[busy,setBusy]=useState(false);
   const [current,setCurrent]=useState(""),[next,setNext]=useState("");
   useEffect(()=>{
+    setDemo(new URLSearchParams(location.search).get("skuska")==="dnes");
     const q=new URLSearchParams(location.hash.slice(1));
     if(q.has("setup")&&q.has("user")){
       setSetup(q.get("setup")||"");setName(q.get("user")||"");history.replaceState(null,"",location.pathname);
@@ -28,7 +44,7 @@ export default function DriverPortal(){
     void api("/api/vodic?mode=session").then(setUser).catch(()=>{}).finally(()=>setChecking(false));
   },[]);
   useEffect(()=>{
-    if(!user)return;
+    if(!user||demo)return;
     const c=new AbortController();
     setStops([]);setLoaded("");setRouteError("");setNote("");
     fetch("/api/vodic?mode=route&date="+encodeURIComponent(date),{cache:"no-store",signal:c.signal}).then(async res=>{
@@ -36,7 +52,7 @@ export default function DriverPortal(){
       if(!c.signal.aborted){setStops(p.stops);setClosed(p.closed);setLoaded(date);}
     }).catch(e=>{if(!c.signal.aborted)setRouteError(e.message);});
     return ()=>c.abort();
-  },[user,date,refresh]);
+  },[user,date,refresh,demo]);
   async function run(work:()=>Promise<void>){
     setBusy(true);setError("");setNote("");
     try{await work();}catch(e){setError(e instanceof Error?e.message:"Niečo sa nepodarilo.");}finally{setBusy(false);}
@@ -45,8 +61,6 @@ export default function DriverPortal(){
     await api("/api/vodic",setup?{action:"activate",name,token:setup,password}:{action:"login",name,password});
     setPassword("");setSetup("");setUser(await api("/api/vodic?mode=session"));
   }
-  const loadTotal=stops.reduce((a,b)=>a+b.qty,0);
-  const qtyText=(n:number)=>n+" ks"+(n>=18?" · "+crates(n):"");
   return <main className="min-h-screen bg-[#f3f8f3] px-4 py-8 text-[#172b25]">
     <div className="mx-auto max-w-xl space-y-4">
       <header className="rounded-2xl bg-[#153b2c] p-5 text-white"><p className="text-xs font-bold tracking-widest text-[#ddf4a9]">TROPIC AVOKÁDA</p><h1 className="text-3xl font-bold">Rozvoz</h1>
@@ -61,18 +75,22 @@ export default function DriverPortal(){
         <button className={primary} disabled={busy}>{setup?"Aktivovať účet":"Prihlásiť sa"}</button>
       </form>:<>
         <section className={box+" space-y-4"}>
-          <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-xl font-bold">{date===day()?"Dnešný rozvoz":"Rozvoz na vybraný deň"}</h2><button disabled={busy} className="underline" onClick={()=>void run(async()=>{await api("/api/vodic",{action:"logout"});setUser(null);setStops([]);setLoaded("");})}>Odhlásiť sa</button></div>
-          <label className="block">Deň rozvozu<input className={field} type="date" disabled={busy} min={day()} max={day(14)} value={date} onChange={e=>{if(e.target.value)setDate(e.target.value);}} /></label>
-          <div className="flex flex-wrap gap-3 text-sm">
-            <button type="button" className="rounded-lg border border-[#adc3b6] px-3 py-2" onClick={()=>setDate(day())}>Dnes</button>
-            <button type="button" className="rounded-lg border border-[#adc3b6] px-3 py-2" onClick={()=>setDate(day(1))}>Zajtra</button>
-            <button type="button" className="rounded-lg border border-[#adc3b6] px-3 py-2" onClick={()=>setRefresh(x=>x+1)}>Obnoviť</button>
-          </div>
-          {routeError?<p role="alert">Objednávky sa nepodarilo načítať. Skús Obnoviť.</p>:loaded!==date?<p>Načítavam objednávky…</p>:<>
-            <p className="text-sm">{closed?"Zoznam uzavretý o 06:00.":"Predbežný zoznam. Objednávky sa uzatvárajú o 06:00 v deň rozvozu."}</p>
-            <p className="font-semibold">Na naloženie: {qtyText(loadTotal)}</p>
-            {!stops.length&&<p>Na tento deň zatiaľ nie sú objednávky.</p>}
-            <ol className="space-y-3">{stops.map((s,i)=><li className="rounded-lg bg-[#edf5ed] p-3" key={s.venue}><p className="font-bold">{i+1}. {s.venue}</p>{s.address&&<p>{s.address}</p>}<p>{qtyText(s.qty)}</p></li>)}</ol>
+          <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-xl font-bold">{demo?"Dnešný skúšobný rozvoz":date===day()?"Dnešný rozvoz":"Rozvoz na vybraný deň"}</h2><button disabled={busy} className="underline" onClick={()=>void run(async()=>{await api("/api/vodic",{action:"logout"});setUser(null);setStops([]);setLoaded("");})}>Odhlásiť sa</button></div>
+          {demo?<div className="space-y-4">
+            <p className="rounded-lg border border-[#d1dca2] bg-[#f3f8dc] p-3 text-sm">Skúška na dnes ({new Intl.DateTimeFormat("sk-SK").format(new Date(day()+"T12:00:00Z"))}). Táto zastávka sa nepočíta do skutočných objednávok.</p>
+            <StopList stops={[testStop]} test />
+            <a href="/vodic" className="inline-block text-sm font-semibold underline">Prejsť na skutočný rozvoz</a>
+          </div>:<>
+            <label className="block">Deň rozvozu<input className={field} type="date" disabled={busy} min={day()} max={day(14)} value={date} onChange={e=>{if(e.target.value)setDate(e.target.value);}} /></label>
+            <div className="flex flex-wrap gap-3 text-sm">
+              <button type="button" className="rounded-lg border border-[#adc3b6] px-3 py-2" onClick={()=>setDate(day())}>Dnes</button>
+              <button type="button" className="rounded-lg border border-[#adc3b6] px-3 py-2" onClick={()=>setDate(day(1))}>Zajtra</button>
+              <button type="button" className="rounded-lg border border-[#adc3b6] px-3 py-2" onClick={()=>setRefresh(x=>x+1)}>Obnoviť</button>
+            </div>
+            {routeError?<p role="alert">Objednávky sa nepodarilo načítať. Skús Obnoviť.</p>:loaded!==date?<p>Načítavam objednávky…</p>:<>
+              <p className="text-sm">{closed?"Zoznam uzavretý o 06:00.":"Predbežný zoznam. Objednávky sa uzatvárajú o 06:00 v deň rozvozu."}</p>
+              <StopList stops={stops} />
+            </>}
           </>}
         </section>
         <details className={box}><summary className="cursor-pointer font-bold">Zmeniť heslo</summary><form className="mt-3 space-y-3" onSubmit={e=>{e.preventDefault();void run(async()=>{await api("/api/vodic",{action:"change",current,password:next});setCurrent("");setNext("");setNote("Heslo je zmenené.");});}}>
