@@ -3,6 +3,7 @@ import { BlobPreconditionFailedError, get, put } from "@vercel/blob";
 import nodemailer from "nodemailer";
 import { z } from "zod";
 import { calculateDeliveryPrices } from "./calculations";
+import { driverAllowsFree } from "./driver-quantities";
 import { driverToday, fetchDriverRoute } from "./driver-route";
 import { formatDateSK, formatEUR } from "./formatting";
 import { generateDeliveryPDF, type PDFData } from "./pdf";
@@ -13,7 +14,6 @@ import { DriverRouteError as LiveNoteError, extraQty, legacyReceipts, normalizeV
 export { DriverRouteError as LiveNoteError } from "./driver-route-records";
 
 const email=z.email().max(254);
-const gratis=new Set(["sushitime","iasai","moggcafe","kazumi podunajske"]);
 const signedDate=new Intl.DateTimeFormat("sk-SK",{timeZone:"Europe/Bratislava",day:"numeric",month:"numeric",year:"numeric"});
 export const liveSelection=z.object({date:z.string().regex(/^20\d\d-\d\d-\d\d$/),venue:z.string().min(1).max(100)}).strict();
 type Selection=z.infer<typeof liveSelection>;
@@ -52,7 +52,7 @@ export async function liveDetails(selection:Selection){
   if(state!=="ready")return {state};
   await eligibleCompany(stop.venue,selection.date);
   smtpUser();
-  return {state,ordered:stop.qty,allowFree:gratis.has(normalize(stop.venue))};
+  return {state,ordered:stop.qty,allowFree:driverAllowsFree(stop.venue)};
 }
 export async function signedLivePdf(selection:Selection){
   const {stop,snapshot}=await activeStop(selection);
@@ -64,7 +64,7 @@ export async function signedLivePdf(selection:Selection){
 export async function liveDraft(selection:Selection,delivered:number,freeQuantity:number,signatureData:string){
   const {stop,snapshot}=await activeStop(selection), state=routeState(snapshot?.value);
   if(state!=="ready")return {state} as const;
-  if(freeQuantity>delivered||(!gratis.has(normalize(stop.venue))&&freeQuantity>0))
+  if(freeQuantity>delivered||(!driverAllowsFree(stop.venue)&&freeQuantity>0))
     throw new LiveNoteError("Skontroluj počet kusov grátis.",400);
   const c=await eligibleCompany(stop.venue,selection.date),from=smtpUser(),date=selection.date;
   const deliveryNumber="DL-"+date.replace(/-/g,"")+"-R"+key(stop.venue).slice(0,12);
@@ -81,7 +81,7 @@ export async function liveDraft(selection:Selection,delivered:number,freeQuantit
   const secret=process.env.JWT_SECRET;
   if(!secret||secret.length<16)throw Error("Portal disabled");
   const approval=createHmac("sha256",secret).update(JSON.stringify({kind:"live-driver-note-v1",ordered:stop.qty,revision:snapshot?.etag??"",data,draft})).digest("hex");
-  return {state,draft,data,approval,snapshot} as const;
+  return {state,draft,data,approval,snapshot,ordered:stop.qty} as const;
 }
 type Ready=Extract<Awaited<ReturnType<typeof liveDraft>>,{state:"ready"}>;
 export async function sendLiveNote(selection:Selection,prepared:Ready){

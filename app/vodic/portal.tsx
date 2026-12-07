@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { AddonForm } from "./addon-form";
+import {purgeOfflineDrafts,signatureKey} from "./offline-drafts";
 import { RouteOverview } from "./route-overview";
 import { RouteSignature } from "./test-signature";
 type Session={name:string;role:"owner"|"driver"};
@@ -36,12 +37,21 @@ async function api(url="/api/vodic",payload?:unknown){
 }
 export default function DriverPortal(){
   const [user,setUser]=useState<Session|null>(null),[checking,setChecking]=useState(true),[name,setName]=useState(""),[password,setPassword]=useState("");
+  const [online,setOnline]=useState(true);
   const [demo,setDemo]=useState(false),[testSent,setTestSent]=useState(false);
   const [setup,setSetup]=useState(""),[date,setDate]=useState(()=>day()),[stops,setStops]=useState<Stop[]>([]),[closed,setClosed]=useState(false),[refresh,setRefresh]=useState(0);
   const [progress,setProgress]=useState<Progress|null>({}),[orders,setOrders]=useState<number|undefined>();
   const [addonNotice,setAddonNotice]=useState<{date:string;text:string}|null>(null);
   const [loaded,setLoaded]=useState(""),[routeError,setRouteError]=useState(""),[error,setError]=useState(""),[note,setNote]=useState(""),[busy,setBusy]=useState(false);
   const [current,setCurrent]=useState(""),[next,setNext]=useState("");
+  useEffect(()=>{
+    const update=()=>setOnline(navigator.onLine);
+    update();
+    window.addEventListener("online",update);
+    window.addEventListener("offline",update);
+    void purgeOfflineDrafts().catch(()=>{});
+    return ()=>{window.removeEventListener("online",update);window.removeEventListener("offline",update);};
+  },[]);
   useEffect(()=>{
     setDemo(new URLSearchParams(location.search).get("skuska")==="dnes");
     const q=new URLSearchParams(location.hash.slice(1));
@@ -54,7 +64,7 @@ export default function DriverPortal(){
   useEffect(()=>{
     if(!user||demo)return;
     const c=new AbortController();
-    setStops([]);setLoaded("");setRouteError("");setNote("");
+    setRouteError("");setNote("");
     fetch("/api/vodic?mode=route&date="+encodeURIComponent(date),{cache:"no-store",signal:c.signal}).then(async res=>{
       const p=await res.json();if(!res.ok)throw Error(p.error);
       if(!c.signal.aborted){setStops(p.stops);setClosed(p.closed);setProgress(p.progress??null);setOrders(typeof p.orderCount==="number"?p.orderCount:undefined);setLoaded(date);}
@@ -83,33 +93,36 @@ export default function DriverPortal(){
         <button className={primary} disabled={busy}>{setup?"Aktivovať účet":"Prihlásiť sa"}</button>
       </form>:<>
         <section className={box+" space-y-4"}>
-          <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-xl font-bold">{demo?"Dnešný skúšobný rozvoz":date===day()?"Dnešný rozvoz":"Rozvoz na vybraný deň"}</h2><button disabled={busy} className="underline" onClick={()=>void run(async()=>{await api("/api/vodic",{action:"logout"});setUser(null);setAddonNotice(null);setStops([]);setLoaded("");setTestSent(false);})}>Odhlásiť sa</button></div>
+          <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-xl font-bold">{demo?"Dnešný skúšobný rozvoz":date===day()?"Dnešný rozvoz":"Rozvoz na vybraný deň"}</h2><button disabled={busy} className="underline" onClick={()=>void run(async()=>{await api("/api/vodic",{action:"logout"});await purgeOfflineDrafts(user.name).catch(()=>{});setUser(null);setAddonNotice(null);setStops([]);setLoaded("");setTestSent(false);})}>Odhlásiť sa</button></div>
           {demo?<div className="space-y-4">
             <RouteOverview venues={[testStop.venue]} done={testSent?1:0} orderCount={1} />
             <p className="rounded-lg border border-[#d1dca2] bg-[#f3f8dc] p-3 text-sm">Skúška na dnes ({new Intl.DateTimeFormat("sk-SK").format(new Date(day()+"T12:00:00Z"))}). Táto zastávka sa nepočíta do skutočných objednávok.</p>
-            <StopList stops={[testStop]} test controls={()=>user.role==="owner"?<RouteSignature onState={s=>{if(s==="sent")setTestSent(true);}} />:null} />
+            <StopList stops={[testStop]} test controls={()=>user.role==="owner"?<RouteSignature key={user.name+"|"+day()+"|test"} localKey={signatureKey(user.name,day(),"cubicon-trial")}
+              online={online} onState={s=>{if(s==="sent")setTestSent(true);}} />:null} />
             <a href="/vodic" className="inline-block text-sm font-semibold underline">Prejsť na skutočný rozvoz</a>
           </div>:<>
-            <label className="block">Deň rozvozu<input className={field} type="date" disabled={busy} min={day()} max={day(14)} value={date} onChange={e=>{if(e.target.value)setDate(e.target.value);}} /></label>
+            <label className="block">Deň rozvozu<input className={field} type="date" disabled={busy||!online} min={day()} max={day(14)} value={date} onChange={e=>{if(e.target.value)setDate(e.target.value);}} /></label>
             <div className="flex flex-wrap gap-3 text-sm">
-              <button type="button" className="rounded-lg border border-[#adc3b6] px-3 py-2" onClick={()=>setDate(day())}>Dnes</button>
-              <button type="button" className="rounded-lg border border-[#adc3b6] px-3 py-2" onClick={()=>setDate(day(1))}>Zajtra</button>
-              <button type="button" className="rounded-lg border border-[#adc3b6] px-3 py-2" onClick={()=>setRefresh(x=>x+1)}>Obnoviť</button>
+              <button type="button" className="rounded-lg border border-[#adc3b6] px-3 py-2" disabled={!online} onClick={()=>setDate(day())}>Dnes</button>
+              <button type="button" className="rounded-lg border border-[#adc3b6] px-3 py-2" disabled={!online} onClick={()=>setDate(day(1))}>Zajtra</button>
+              <button type="button" className="rounded-lg border border-[#adc3b6] px-3 py-2" disabled={!online} onClick={()=>setRefresh(x=>x+1)}>Obnoviť</button>
             </div>
-            {routeError?<p role="alert">Objednávky sa nepodarilo načítať. Skús Obnoviť.</p>:loaded!==date?<p>Načítavam objednávky…</p>:<>
+            {loaded!==date?(routeError?<p role="alert">Objednávky sa nepodarilo načítať. Po pripojení skús Obnoviť.</p>:<p>Načítavam objednávky…</p>):<>
+              {(!online||routeError)&&<p role="status" className="rounded-lg bg-[#f3f8dc] p-3 text-sm">Zobrazuje sa posledná načítaná trasa. Podpisy môžeš uložiť aj bez signálu.</p>}
               <p className="text-sm">{closed?"Zoznam uzavretý o 06:00.":"Predbežný zoznam. Objednávky sa uzatvárajú o 06:00 v deň rozvozu."}</p>
               <RouteOverview venues={stops.map(s=>s.venue)}
                 done={closed&&date===day()&&progress?Object.values(progress).filter(s=>s==="sent").length:undefined}
                 remaining={progress?stops.filter(s=>progress[s.venue]!=="sent").map(s=>s.venue):undefined}
                 orderCount={orders} />
               {addonNotice?.date===date&&<p role="status" className="rounded-lg bg-[#edf5ed] p-3 text-sm font-semibold">{addonNotice.text}</p>}
-              {closed&&date===day()&&<AddonForm key={date} date={date} onAdded={result=>{
+              {online&&closed&&date===day()&&<AddonForm key={date} date={date} onAdded={result=>{
                 setAddonNotice({date,text:`${result.venue}: pridaných +${result.added} ks. Celkom ${result.total} ks.`});
                 setRefresh(n=>n+1);
               }} />}
               {closed&&date===day()&&progress===null&&<p className="text-sm">Stav odoslania sa nepodarilo načítať. Pri zastávke ho môžeš overiť.</p>}
               <StopList stops={stops} controls={s=>closed&&date===day()?<RouteSignature
-                key={date+"|"+s.venue} stop={{date,venue:s.venue,ordered:s.qty}} initial={progress?.[s.venue]}
+                key={user.name+"|"+date+"|"+s.venue} stop={{date,venue:s.venue,ordered:s.qty}} initial={progress?.[s.venue]}
+                localKey={signatureKey(user.name,date,s.venue)} online={online}
                 onState={state=>{if(state!=="ready")setProgress(previous=>previous?{...previous,[s.venue]:state}:null);}} />:null} />
             </>}
           </>}
