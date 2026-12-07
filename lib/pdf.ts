@@ -22,6 +22,7 @@ export interface PDFData {
   vatAmount: number;
   totalWithVat: number;
   signatureData: string;
+  signatureDate?: string;
 }
 
 export async function generateLegacyDeliveryPDF(data: PDFData): Promise<Uint8Array> {

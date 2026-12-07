@@ -107,7 +107,8 @@ export async function generateGreenDeliveryPDF(data: PDFData): Promise<Uint8Arra
     const sz=bitmap.scaleToFit(165,43);
     page.drawImage(bitmap,{x:91,y:H-bodyY(715)-sz.height/2,width:sz.width,height:sz.height});
   }else line(90,bodyY(721),332);
-  line(419,bodyY(721),560);
+  if(signatureData&&data.signatureDate)txt(data.signatureDate,417,bodyY(719),11);
+  else line(419,bodyY(721),560);
   line(34,bodyY(766),561);
   txt("TROPIC AVOKÁDA",560,bodyY(788),8,true,C.forest,"right");
   return doc.save();

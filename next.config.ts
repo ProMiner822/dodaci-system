@@ -32,6 +32,7 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/api/send-delivery": ["./public/fonts/**/*"],
     "/api/generate-pdf": ["./public/fonts/**/*"],
+    "/api/vodic-doklad": ["./public/fonts/**/*"],
     "/api/delivery/*/pdf": ["./public/fonts/**/*"],
     "/api/delivery/*/resend": ["./public/fonts/**/*"],
   },

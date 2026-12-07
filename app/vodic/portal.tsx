@@ -1,5 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
+import { RouteOverview } from "./route-overview";
+import { CubiconTestSignature } from "./test-signature";
 type Session={name:string;role:"owner"|"driver"};
 type Stop={venue:string;address:string;qty:number};
 const box="rounded-2xl border border-[#d7e4dc] bg-white p-5";
@@ -12,7 +14,7 @@ const day=(delta=0)=>{
 function crates(n:number){const c=Math.floor(n/18),r=n%18;return c?c+" "+(c===1?"bedňa":c<=4?"bedne":"bední")+(r?" + "+r+" ks":""):n+" ks";}
 const testStop:Stop={venue:"EDOKIN Cubicon",address:"Staré Grunty 24, Bratislava",qty:30};
 function qtyText(n:number){return n+" ks"+(n>=18?" · "+crates(n):"");}
-function StopList({stops,test=false}:{stops:Stop[];test?:boolean}){
+function StopList({stops,test=false,testForm}:{stops:Stop[];test?:boolean;testForm?:React.ReactNode}){
   return <>
     <p className="font-semibold">Na naloženie: {qtyText(stops.reduce((a,b)=>a+b.qty,0))}</p>
     {!stops.length&&<p>Na tento deň zatiaľ nie sú objednávky.</p>}
@@ -21,6 +23,7 @@ function StopList({stops,test=false}:{stops:Stop[];test?:boolean}){
         {test&&<span className="rounded-full bg-[#ddf4a9] px-2 py-1 text-[11px] font-bold text-[#153b2c]">TEST</span>}
       </div>
       {s.address&&<p>{s.address}</p>}<p>{qtyText(s.qty)}</p>
+      {test&&testForm}
     </li>)}</ol>
   </>;
 }
@@ -30,7 +33,7 @@ async function api(url="/api/vodic",payload?:unknown){
 }
 export default function DriverPortal(){
   const [user,setUser]=useState<Session|null>(null),[checking,setChecking]=useState(true),[name,setName]=useState(""),[password,setPassword]=useState("");
-  const [demo,setDemo]=useState(false);
+  const [demo,setDemo]=useState(false),[testSent,setTestSent]=useState(false);
   const [setup,setSetup]=useState(""),[date,setDate]=useState(()=>day()),[stops,setStops]=useState<Stop[]>([]),[closed,setClosed]=useState(false),[refresh,setRefresh]=useState(0);
   const [loaded,setLoaded]=useState(""),[routeError,setRouteError]=useState(""),[error,setError]=useState(""),[note,setNote]=useState(""),[busy,setBusy]=useState(false);
   const [current,setCurrent]=useState(""),[next,setNext]=useState("");
@@ -75,10 +78,11 @@ export default function DriverPortal(){
         <button className={primary} disabled={busy}>{setup?"Aktivovať účet":"Prihlásiť sa"}</button>
       </form>:<>
         <section className={box+" space-y-4"}>
-          <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-xl font-bold">{demo?"Dnešný skúšobný rozvoz":date===day()?"Dnešný rozvoz":"Rozvoz na vybraný deň"}</h2><button disabled={busy} className="underline" onClick={()=>void run(async()=>{await api("/api/vodic",{action:"logout"});setUser(null);setStops([]);setLoaded("");})}>Odhlásiť sa</button></div>
+          <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-xl font-bold">{demo?"Dnešný skúšobný rozvoz":date===day()?"Dnešný rozvoz":"Rozvoz na vybraný deň"}</h2><button disabled={busy} className="underline" onClick={()=>void run(async()=>{await api("/api/vodic",{action:"logout"});setUser(null);setStops([]);setLoaded("");setTestSent(false);})}>Odhlásiť sa</button></div>
           {demo?<div className="space-y-4">
+            <RouteOverview venues={[testStop.venue]} done={testSent?1:0} />
             <p className="rounded-lg border border-[#d1dca2] bg-[#f3f8dc] p-3 text-sm">Skúška na dnes ({new Intl.DateTimeFormat("sk-SK").format(new Date(day()+"T12:00:00Z"))}). Táto zastávka sa nepočíta do skutočných objednávok.</p>
-            <StopList stops={[testStop]} test />
+            <StopList stops={[testStop]} test testForm={user.role==="owner"?<CubiconTestSignature onSent={()=>setTestSent(true)} />:undefined} />
             <a href="/vodic" className="inline-block text-sm font-semibold underline">Prejsť na skutočný rozvoz</a>
           </div>:<>
             <label className="block">Deň rozvozu<input className={field} type="date" disabled={busy} min={day()} max={day(14)} value={date} onChange={e=>{if(e.target.value)setDate(e.target.value);}} /></label>
@@ -89,6 +93,7 @@ export default function DriverPortal(){
             </div>
             {routeError?<p role="alert">Objednávky sa nepodarilo načítať. Skús Obnoviť.</p>:loaded!==date?<p>Načítavam objednávky…</p>:<>
               <p className="text-sm">{closed?"Zoznam uzavretý o 06:00.":"Predbežný zoznam. Objednávky sa uzatvárajú o 06:00 v deň rozvozu."}</p>
+              <RouteOverview venues={stops.map(s=>s.venue)} />
               <StopList stops={stops} />
             </>}
           </>}
