@@ -4,6 +4,7 @@ import { calculateDeliveryPrices } from "@/lib/calculations";
 import { driverToday } from "@/lib/driver-route";
 import { portalCookie, portalSession } from "@/lib/driver-portal";
 import { generateDeliveryPDF } from "@/lib/pdf";
+import { LiveNoteError, liveDetails, liveDraft, liveSelection, sendLiveNote, signedLivePdf } from "@/lib/driver-live-note";
 import { cubiconTestMail, sendPortalCubiconTest, testMailStatus } from "@/lib/driver-test-mail";
 
 export const runtime="nodejs";
@@ -12,13 +13,21 @@ export const maxDuration=40;
 const secureHeaders={"Cache-Control":"private, no-store","X-Robots-Tag":"noindex, nofollow","X-Content-Type-Options":"nosniff"};
 const reply=(body:unknown,status=200)=>NextResponse.json(body,{status,headers:secureHeaders});
 const error=(message:string,status:number)=>reply({ok:false,error:message},status);
-const bodySchema=z.object({
+const testSchema=z.object({
   action:z.enum(["preview","send"]),
   signature:z.string().max(330000).regex(/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/),
   approval:z.boolean().optional(),
+ }).strict();
+const liveSchema=testSchema.extend({
+  stop:liveSelection,
+  delivered:z.number().int().min(1).max(100000),
+  free:z.number().int().min(0).max(100000),
+  proof:z.string().regex(/^[0-9a-f]{64}$/).optional(),
 }).strict();
 const signedDate=new Intl.DateTimeFormat("sk-SK",{timeZone:"Europe/Bratislava",day:"numeric",month:"numeric",year:"numeric"});
-const owner=async(r:NextRequest)=>(await portalSession(r.cookies.get(portalCookie)?.value))?.role==="owner";
+const session=(r:NextRequest)=>portalSession(r.cookies.get(portalCookie)?.value);
+const liveFailure=(e:unknown)=>e instanceof LiveNoteError
+  ?error(e.message,e.status):error("Dodací list sa teraz nedá spracovať. Najprv obnov stav, neposielaj naslepo.",503);
 async function requestJson(r:Request) {
   if(!r.headers.get("content-type")?.toLowerCase().startsWith("application/json")||!r.body)return null;
   const reader=r.body.getReader(), chunks:string[]=[], codec=new TextDecoder();
@@ -39,15 +48,48 @@ function validPng(data:string){
   return w>0&&h>0&&w<=1200&&h<=750&&w*h<=650000;
 }
 export async function GET(r:NextRequest){
+  const q=new URL(r.url).searchParams;
+  if(q.has("date")||q.has("venue")){
+    try{
+      if(!await session(r))return error("Prihlás sa do rozvozu.",403);
+      const stop=liveSelection.safeParse({date:q.get("date"),venue:q.get("venue")});
+      if(!stop.success)return error("Vyber platnú zastávku.",400);
+      if(q.get("document")==="1"){
+        const stream=await signedLivePdf(stop.data);
+        return new Response(stream,{headers:{...secureHeaders,"Content-Type":"application/pdf","Content-Disposition":'inline; filename="dodaci-list.pdf"'}});
+      }
+      return reply(await liveDetails(stop.data));
+    }catch(e){return liveFailure(e);}
+  }
   try{
-    if(!await owner(r))return error("Skúška je len pre správcu.",403);
+    if((await session(r))?.role!=="owner")return error("Skúška je len pre správcu.",403);
     return reply({state:await testMailStatus(),draft:cubiconTestMail});
   }catch{return error("Stav testu sa teraz nedá načítať.",503);}
 }
 export async function POST(r:NextRequest){
   try{
-    if(r.headers.get("origin")!==new URL(r.url).origin||r.headers.get("sec-fetch-site")==="cross-site"||!await owner(r))return error("Skúška je len pre správcu.",403);
-    const parsed=bodySchema.safeParse(await requestJson(r));
+    if(r.headers.get("origin")!==new URL(r.url).origin||r.headers.get("sec-fetch-site")==="cross-site")return error("Prístup nie je povolený.",403);
+    const actor=await session(r);
+    if(!actor)return error("Prihlás sa do rozvozu.",403);
+    const raw=await requestJson(r);
+    if(raw&&typeof raw==="object"&&Object.hasOwn(raw,"stop")){
+      try{
+        const checked=liveSchema.safeParse(raw);
+        if(!checked.success||!validPng(checked.data.signature))return error("Skontroluj počet kusov a podpis.",400);
+        const b=checked.data;
+        if(b.action==="send"&&(new URL(r.url).origin!=="https://www.tropikavokado.sk"||!b.approval||!b.proof))return error("Najprv skontroluj a potvrď odoslanie dodacieho listu.",403);
+        const prepared=await liveDraft(b.stop,b.delivered,b.free,b.signature);
+        if(prepared.state!=="ready")return reply({state:prepared.state});
+        if(b.action==="preview"){
+          const pdf=await generateDeliveryPDF(prepared.data);
+          return reply({state:"ready",draft:prepared.draft,proof:prepared.approval,pdf:Buffer.from(pdf).toString("base64")});
+        }
+        if(b.proof!==prepared.approval)return error("Údaje sa zmenili. Priprav nový náhľad a znova ho skontroluj.",409);
+        return reply({state:await sendLiveNote(b.stop,prepared)});
+      }catch(e){return liveFailure(e);}
+    }
+    if(actor.role!=="owner")return error("Skúška je len pre správcu.",403);
+    const parsed=testSchema.safeParse(raw);
     if(!parsed.success||!validPng(parsed.data.signature))return error("Doplň platný skúšobný podpis.",400);
     if(parsed.data.action==="send"&&new URL(r.url).origin!=="https://www.tropikavokado.sk")return error("Odoslanie je dostupné len na hlavnej stránke Tropicu.",403);
     if(parsed.data.action==="send"&&parsed.data.approval!==true)return error("Potvrď odoslanie skúšobného e-mailu.",400);

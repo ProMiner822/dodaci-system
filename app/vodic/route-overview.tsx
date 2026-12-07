@@ -27,10 +27,10 @@ export function etaEstimate(origin:Point,venues:string[]){
   }
   return {minutes:result,rough:false};
 }
-export function RouteOverview({venues,done}:{venues:string[];done?:number}){
+export function RouteOverview({venues,done,remaining,orderCount}:{venues:string[];done?:number;remaining?:string[];orderCount?:number}){
   const [origin,setOrigin]=useState<Point>(lamac),[gps,setGps]=useState("");
   const handled=Math.min(venues.length,done??0);
-  const plan=etaEstimate(origin,venues.slice(handled));
+  const plan=etaEstimate(origin,remaining??venues.slice(handled));
   const min=plan.minutes,eta=min>=60?Math.floor(min/60)+" h "+(min%60)+" min":min+" min";
   const update=()=>{
     if(!navigator.geolocation){setGps("Poloha nie je dostupná.");return;}
@@ -43,7 +43,7 @@ export function RouteOverview({venues,done}:{venues:string[];done?:number}){
   };
   return <div className="space-y-2">
     <div className="grid grid-cols-2 gap-3 rounded-xl bg-[#153b2c] px-4 py-4 text-white">
-      <div><p className="text-sm text-[#d4e6d8]">{done===undefined?"Zastávky":"Vybavené zastávky"}</p><p className="mt-1 text-[24px] font-bold">{done===undefined?venues.length:handled+" / "+venues.length}</p>{done!==undefined&&<p className="text-xs text-[#d4e6d8]">Počet objednávok: {venues.length}</p>}</div>
+      <div><p className="text-sm text-[#d4e6d8]">{done===undefined?"Zastávky":"Vybavené zastávky"}</p><p className="mt-1 text-[24px] font-bold">{done===undefined?venues.length:handled+" / "+venues.length}</p>{orderCount!==undefined&&<p className="text-xs text-[#d4e6d8]">Počet objednávok: {orderCount}</p>}</div>
       <div><p className="text-sm text-[#d4e6d8]">Odhad do konca</p><p className="mt-1 text-[24px] font-bold">{min?"cca ":""}{eta}</p></div>
     </div>
     {min>0&&<>

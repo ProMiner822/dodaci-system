@@ -4,6 +4,7 @@ import { verifyToken, SESSION_COOKIE } from "@/lib/auth";
 import { acceptablePassword, activate, changeDriverPassword, createEnrollment, driverLogin,
   enrollmentStates, initializeDispatchConnector, isDriverUser, portalCookie, portalMaxAge, portalSession, portalToken } from "@/lib/driver-portal";
 
+import { driverProgress } from "@/lib/driver-live-note";
 import { driverDate, driverToday, fetchDriverRoute } from "@/lib/driver-route";
 
 export const runtime="nodejs";
@@ -65,7 +66,8 @@ export async function GET(r:NextRequest) {
     const date=url.searchParams.get("date")||"";
     if(mode!=="route"||!driverDate(date))return error("Vyber platný deň.",400);
     const plan=await fetchDriverRoute(date);
-    return reply(plan);
+    const progress=await driverProgress(date,plan.stops.map(s=>s.venue)).catch(()=>null);
+    return reply({...plan,progress});
   }catch{return busy();}
 }
 export async function POST(r:NextRequest) {

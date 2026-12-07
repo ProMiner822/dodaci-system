@@ -1,9 +1,10 @@
 "use client";
 import { useEffect, useState } from "react";
 import { RouteOverview } from "./route-overview";
-import { CubiconTestSignature } from "./test-signature";
+import { RouteSignature } from "./test-signature";
 type Session={name:string;role:"owner"|"driver"};
 type Stop={venue:string;address:string;qty:number};
+type Progress=Record<string,"sending"|"sent"|"review">;
 const box="rounded-2xl border border-[#d7e4dc] bg-white p-5";
 const field="w-full rounded-lg border border-[#adc3b6] bg-white px-3 py-2 text-[#172b25]";
 const primary="rounded-lg bg-[#153b2c] px-4 py-2 font-semibold text-white disabled:opacity-50";
@@ -14,7 +15,7 @@ const day=(delta=0)=>{
 function crates(n:number){const c=Math.floor(n/18),r=n%18;return c?c+" "+(c===1?"bedňa":c<=4?"bedne":"bední")+(r?" + "+r+" ks":""):n+" ks";}
 const testStop:Stop={venue:"EDOKIN Cubicon",address:"Staré Grunty 24, Bratislava",qty:30};
 function qtyText(n:number){return n+" ks"+(n>=18?" · "+crates(n):"");}
-function StopList({stops,test=false,testForm}:{stops:Stop[];test?:boolean;testForm?:React.ReactNode}){
+function StopList({stops,test=false,controls}:{stops:Stop[];test?:boolean;controls?:(stop:Stop)=>React.ReactNode}){
   return <>
     <p className="font-semibold">Na naloženie: {qtyText(stops.reduce((a,b)=>a+b.qty,0))}</p>
     {!stops.length&&<p>Na tento deň zatiaľ nie sú objednávky.</p>}
@@ -23,7 +24,7 @@ function StopList({stops,test=false,testForm}:{stops:Stop[];test?:boolean;testFo
         {test&&<span className="rounded-full bg-[#ddf4a9] px-2 py-1 text-[11px] font-bold text-[#153b2c]">TEST</span>}
       </div>
       {s.address&&<p>{s.address}</p>}<p>{qtyText(s.qty)}</p>
-      {test&&testForm}
+      {controls?.(s)}
     </li>)}</ol>
   </>;
 }
@@ -35,6 +36,7 @@ export default function DriverPortal(){
   const [user,setUser]=useState<Session|null>(null),[checking,setChecking]=useState(true),[name,setName]=useState(""),[password,setPassword]=useState("");
   const [demo,setDemo]=useState(false),[testSent,setTestSent]=useState(false);
   const [setup,setSetup]=useState(""),[date,setDate]=useState(()=>day()),[stops,setStops]=useState<Stop[]>([]),[closed,setClosed]=useState(false),[refresh,setRefresh]=useState(0);
+  const [progress,setProgress]=useState<Progress|null>({}),[orders,setOrders]=useState<number|undefined>();
   const [loaded,setLoaded]=useState(""),[routeError,setRouteError]=useState(""),[error,setError]=useState(""),[note,setNote]=useState(""),[busy,setBusy]=useState(false);
   const [current,setCurrent]=useState(""),[next,setNext]=useState("");
   useEffect(()=>{
@@ -52,7 +54,7 @@ export default function DriverPortal(){
     setStops([]);setLoaded("");setRouteError("");setNote("");
     fetch("/api/vodic?mode=route&date="+encodeURIComponent(date),{cache:"no-store",signal:c.signal}).then(async res=>{
       const p=await res.json();if(!res.ok)throw Error(p.error);
-      if(!c.signal.aborted){setStops(p.stops);setClosed(p.closed);setLoaded(date);}
+      if(!c.signal.aborted){setStops(p.stops);setClosed(p.closed);setProgress(p.progress??null);setOrders(typeof p.orderCount==="number"?p.orderCount:undefined);setLoaded(date);}
     }).catch(e=>{if(!c.signal.aborted)setRouteError(e.message);});
     return ()=>c.abort();
   },[user,date,refresh,demo]);
@@ -80,9 +82,9 @@ export default function DriverPortal(){
         <section className={box+" space-y-4"}>
           <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-xl font-bold">{demo?"Dnešný skúšobný rozvoz":date===day()?"Dnešný rozvoz":"Rozvoz na vybraný deň"}</h2><button disabled={busy} className="underline" onClick={()=>void run(async()=>{await api("/api/vodic",{action:"logout"});setUser(null);setStops([]);setLoaded("");setTestSent(false);})}>Odhlásiť sa</button></div>
           {demo?<div className="space-y-4">
-            <RouteOverview venues={[testStop.venue]} done={testSent?1:0} />
+            <RouteOverview venues={[testStop.venue]} done={testSent?1:0} orderCount={1} />
             <p className="rounded-lg border border-[#d1dca2] bg-[#f3f8dc] p-3 text-sm">Skúška na dnes ({new Intl.DateTimeFormat("sk-SK").format(new Date(day()+"T12:00:00Z"))}). Táto zastávka sa nepočíta do skutočných objednávok.</p>
-            <StopList stops={[testStop]} test testForm={user.role==="owner"?<CubiconTestSignature onSent={()=>setTestSent(true)} />:undefined} />
+            <StopList stops={[testStop]} test controls={()=>user.role==="owner"?<RouteSignature onState={s=>{if(s==="sent")setTestSent(true);}} />:null} />
             <a href="/vodic" className="inline-block text-sm font-semibold underline">Prejsť na skutočný rozvoz</a>
           </div>:<>
             <label className="block">Deň rozvozu<input className={field} type="date" disabled={busy} min={day()} max={day(14)} value={date} onChange={e=>{if(e.target.value)setDate(e.target.value);}} /></label>
@@ -93,8 +95,14 @@ export default function DriverPortal(){
             </div>
             {routeError?<p role="alert">Objednávky sa nepodarilo načítať. Skús Obnoviť.</p>:loaded!==date?<p>Načítavam objednávky…</p>:<>
               <p className="text-sm">{closed?"Zoznam uzavretý o 06:00.":"Predbežný zoznam. Objednávky sa uzatvárajú o 06:00 v deň rozvozu."}</p>
-              <RouteOverview venues={stops.map(s=>s.venue)} />
-              <StopList stops={stops} />
+              <RouteOverview venues={stops.map(s=>s.venue)}
+                done={closed&&date===day()&&progress?Object.values(progress).filter(s=>s==="sent").length:undefined}
+                remaining={progress?stops.filter(s=>progress[s.venue]!=="sent").map(s=>s.venue):undefined}
+                orderCount={orders} />
+              {closed&&date===day()&&progress===null&&<p className="text-sm">Stav odoslania sa nepodarilo načítať. Pri zastávke ho môžeš overiť.</p>}
+              <StopList stops={stops} controls={s=>closed&&date===day()?<RouteSignature
+                key={date+"|"+s.venue} stop={{date,venue:s.venue,ordered:s.qty}} initial={progress?.[s.venue]}
+                onState={state=>{if(state!=="ready")setProgress(previous=>previous?{...previous,[s.venue]:state}:null);}} />:null} />
             </>}
           </>}
         </section>

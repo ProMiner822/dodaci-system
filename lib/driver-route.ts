@@ -9,6 +9,7 @@ const routeShape=z.object({
   date:z.string(),
   closed:z.boolean(),
   cutoff:z.literal("06:00"),
+  orderCount:z.number().int().min(0).optional(),
   stops:z.array(z.object({venue:z.string().min(1).max(100),qty:z.number().int().min(1).max(200000)})).max(100),
 }).strict();
 const tz="Europe/Bratislava";
@@ -27,7 +28,7 @@ export async function fetchDriverRoute(date:string, request=fetch, companies=get
   const stamp=String(Math.floor(Date.now()/1000));
   const signature=sign("sha256",Buffer.from("v1\nGET\n"+path+"\n"+date+"\n"+stamp),{key:privateKey,dsaEncoding:"ieee-p1363"}).toString("hex");
   const url=origin+path+"?date="+encodeURIComponent(date);
-  const r=await request(url,{headers:{"x-tropic-driver-timestamp":stamp,"x-tropic-driver-signature":signature},redirect:"error",cache:"no-store",signal:AbortSignal.timeout(8500)});
+  const r=await request(url,{headers:{"x-tropic-driver-timestamp":stamp,"x-tropic-driver-signature":signature,"x-tropic-driver-shape":"v2"},redirect:"error",cache:"no-store",signal:AbortSignal.timeout(8500)});
   if(!r.ok)throw Error("Driver order source unavailable");
   const result=routeShape.parse(await r.json());
   if(result.date!==date)throw Error("Wrong driver date");
