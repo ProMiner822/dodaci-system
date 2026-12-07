@@ -1,0 +1,98 @@
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { verifyToken, SESSION_COOKIE } from "@/lib/auth";
+import { acceptablePassword, activate, assign, assignment, changeDriverPassword, createEnrollment, driverLogin,
+  enrollmentStates, isDriverUser, portalCookie, portalMaxAge, portalSession, portalToken, stopsSchema, validDriverDate } from "@/lib/driver-portal";
+
+export const runtime="nodejs";
+export const dynamic="force-dynamic";
+const reply=(body:unknown,status=200)=>NextResponse.json(body,{status,headers:{
+  "Cache-Control":"private, no-store","X-Robots-Tag":"noindex, nofollow","X-Content-Type-Options":"nosniff"
+}});
+const error=(message:string,status:number)=>reply({ok:false,error:message},status);
+const deny=()=>error("Prístup nie je povolený.",403);
+const invalid=()=>error("Údaje nesedia alebo platnosť odkazu vypršala.",401);
+const busy=()=>error("Rozvoz sa teraz nedá načítať. Skús to o chvíľu.",503);
+const legacyOwner=async(r:NextRequest)=>{
+  const token=r.cookies.get(SESSION_COOKIE)?.value;
+  return !!token&&!!(await verifyToken(token));
+};
+const loginName=z.string().trim().toLowerCase().max(30);
+const password=z.string().min(1).max(128);
+const forms=z.discriminatedUnion("action",[
+  z.object({action:z.literal("enroll"),name:loginName,role:z.enum(["owner","driver"])}).strict(),
+  z.object({action:z.literal("activate"),name:loginName,token:z.string().length(43),password}).strict(),
+  z.object({action:z.literal("login"),name:loginName,password}).strict(),
+  z.object({action:z.literal("change"),current:password,password}).strict(),
+  z.object({action:z.literal("assign"),date:z.string().length(10),stops:stopsSchema,revision:z.string().max(300).nullable()}).strict(),
+  z.object({action:z.literal("logout")}).strict()
+]);
+const noCacheSecure={httpOnly:true,secure:true,sameSite:"strict" as const,path:"/",maxAge:portalMaxAge};
+async function setSession(name:Parameters<typeof portalToken>[0],version:string){
+  const res=reply({ok:true});
+  res.cookies.set(portalCookie,await portalToken(name,version),noCacheSecure);
+  return res;
+}
+async function limitedJson(r:Request) {
+  if(!r.headers.get("content-type")?.toLowerCase().startsWith("application/json")||!r.body)return null;
+  const reader=r.body.getReader(), chunks:string[]=[], codec=new TextDecoder();
+  let length=0;
+  try{
+    for(;;){
+      const {done,value}=await reader.read();if(done)break;
+      if((length+=value.length)>15000){await reader.cancel();return null}
+      chunks.push(codec.decode(value,{stream:true}));
+    }
+    return JSON.parse(chunks.join("")+codec.decode());
+  }catch{return null}
+}
+export async function GET(r:NextRequest) {
+  try{
+    const url=new URL(r.url),mode=url.searchParams.get("mode");
+    if(mode==="setup")return await legacyOwner(r)?reply({accounts:await enrollmentStates()}):deny();
+    const session=await portalSession(r.cookies.get(portalCookie)?.value);
+    if(!session)return error("Prihlás sa do rozvozu.",401);
+    if(mode==="session")return reply({name:session.name,role:session.role});
+    const date=url.searchParams.get("date")||"";
+    if(mode!=="route"||!validDriverDate(date))return error("Vyber platný deň.",400);
+    const plan=await assignment(date);
+    return reply({date,stops:plan.stops,...(session.role==="owner"?{revision:plan.revision}:{})});
+  }catch{return busy();}
+}
+export async function POST(r:NextRequest) {
+  try{
+    if(r.headers.get("origin")!==new URL(r.url).origin||r.headers.get("sec-fetch-site")==="cross-site")return deny();
+    const parsed=forms.safeParse(await limitedJson(r));
+    if(!parsed.success)return error("Skontroluj zadané údaje.",400);
+    const b=parsed.data;
+    if(b.action==="logout"){
+      const res=reply({ok:true});res.cookies.set(portalCookie,"",{...noCacheSecure,maxAge:0});return res;
+    }
+    if(b.action==="enroll"){
+      if(!await legacyOwner(r)||!isDriverUser(b.name))return deny();
+      const saved=await createEnrollment(b.name,b.role);
+      if(saved.state!=="ready")return error(saved.state==="active"?"Účet je už aktivovaný.":"Odkaz sa medzitým zmenil.",409);
+      return reply({name:b.name,token:saved.token,expires:saved.expires});
+    }
+    if(b.action==="activate"||b.action==="login"){
+      if(!isDriverUser(b.name))return invalid();
+      if(b.action==="activate"&&!acceptablePassword(b.password,b.name))return error("Vyber heslo s aspoň 14 znakmi bez prihlasovacieho mena.",400);
+      const result=b.action==="activate"?await activate(b.name,b.token,b.password):await driverLogin(b.name,b.password);
+      if(result.state==="ok")return await setSession(b.name,result.version);
+      return result.state==="locked"?error("Priveľa pokusov. Skús znovu o 15 minút.",429):invalid();
+    }
+    const session=await portalSession(r.cookies.get(portalCookie)?.value);
+    if(!session)return deny();
+    if(b.action==="change"){
+      if(!acceptablePassword(b.password,session.name)||b.current===b.password)return error("Vyber odlišné heslo s aspoň 14 znakmi bez prihlasovacieho mena.",400);
+      const result=await changeDriverPassword(session.name,b.current,b.password,session.version);
+      return result.state==="ok"?await setSession(session.name,result.version):invalid();
+    }
+    if(b.action==="assign"){
+      if(session.role!=="owner")return deny();
+      if(!validDriverDate(b.date))return error("Vyber platný deň.",400);
+      return await assign(b.date,b.stops,b.revision)?reply({ok:true}):error("Rozvoz sa medzitým zmenil. Obnov ho pred uložením.",409);
+    }
+    return deny();
+  }catch{return busy();}
+}
