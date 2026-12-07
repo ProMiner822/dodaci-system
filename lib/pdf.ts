@@ -20,6 +20,7 @@ export interface PDFData {
   vatAmount: number;
   totalWithVat: number;
   signatureData: string;
+  preview?: true;
 }
 
 export async function generateDeliveryPDF(data: PDFData): Promise<Uint8Array> {
@@ -49,18 +50,19 @@ export async function generateDeliveryPDF(data: PDFData): Promise<Uint8Array> {
     });
   };
 
+  const issuer = data.preview ? { name:"Tropic Avokáda · TEST",address1:"Skúšobný náhľad",address2:"Bratislava",country:"Slovensko",ico:"—",icdph:"—",dic:"—",email:"neodoslané",phone:"—" } : supplier;
   draw("Dodávateľ", 24, 800, 12, true);
-  draw(supplier.name, 24, 778, 14, true);
-  draw(supplier.address1, 24, 758);
-  draw(supplier.address2, 24, 742);
-  draw(supplier.country, 24, 726);
-  draw(`IČO: ${supplier.ico}`, 24, 700);
-  draw(`IČ DPH: ${supplier.icdph}`, 120, 700);
-  draw(`DIČ: ${supplier.dic}`, 280, 700);
+  draw(issuer.name, 24, 778, 14, true);
+  draw(issuer.address1, 24, 758);
+  draw(issuer.address2, 24, 742);
+  draw(issuer.country, 24, 726);
+  draw(`IČO: ${issuer.ico}`, 24, 700);
+  draw(`IČ DPH: ${issuer.icdph}`, 120, 700);
+  draw(`DIČ: ${issuer.dic}`, 280, 700);
 
   draw("Kontaktné údaje", 24, 662, 12, true);
-  draw(`E-mail: ${supplier.email}`, 24, 640);
-  draw(`Telefón: ${supplier.phone}`, 24, 624);
+  draw(`E-mail: ${issuer.email}`, 24, 640);
+  draw(`Telefón: ${issuer.phone}`, 24, 624);
 
   draw("Dodací list", 390, 800, 20, true);
   draw(`k faktúre č. ${data.deliveryNumber}`, 360, 774, 12, true);
@@ -130,5 +132,6 @@ export async function generateDeliveryPDF(data: PDFData): Promise<Uint8Array> {
     page.drawImage(sigImage, { x: 200, y: 200, width: fit.width, height: fit.height });
   }
 
+  if (data.preview) draw("TEST - neodoslaný skúšobný doklad", 24, 95, 14, true);
   return pdfDoc.save();
 }
