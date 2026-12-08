@@ -12,8 +12,12 @@ const recordPath=(date:string,venue:string)=>root(date,venue)+".json";
 export const maxAddition=2000;
 export const maxRouteStopQty=100000;
 const addition=z.object({id:z.uuid(),qty:z.number().int().min(1).max(maxAddition),free:z.number().int().min(0).max(maxAddition).optional(),at:z.number(),by:z.string().min(1).max(30)}).refine(a=>(a.free??0)<=a.qty);
+const sale=z.object({
+  number:z.string().min(1).max(64),paid:z.number().int().min(0).max(maxRouteStopQty),free:z.number().int().min(0).max(maxRouteStopQty),
+  unit:z.number().finite().min(0).max(1000),grossCents:z.number().int().min(0).max(10_000_000_000),
+}).refine(v=>v.paid+v.free<=maxRouteStopQty);
 const schema=z.object({
-  state:z.enum(["ready","sending","sent","review"]),created:z.number(),messageId:z.string().optional(),
+  state:z.enum(["ready","sending","sent","review"]),created:z.number(),messageId:z.string().optional(),sale:sale.optional(),
   venue:z.string().min(1).max(100).optional(),address:z.string().max(180).optional(),additions:z.array(addition).max(100).optional(),
 });
 export type RouteRecord=z.infer<typeof schema>;

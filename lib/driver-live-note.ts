@@ -90,7 +90,11 @@ export async function sendLiveNote(selection:Selection,prepared:Ready){
   if(user!==prepared.draft.from||!pass)throw new LiveNoteError("Odosielateľ sa zmenil. Priprav nový náhľad.");
   const {date,venue}=selection;
   const pdf=await generateDeliveryPDF(prepared.data);
-  const claim:RouteRecord={...prepared.snapshot?.value,state:"sending",created:Date.now()};
+  const claim:RouteRecord={
+    ...prepared.snapshot?.value,venue,state:"sending",created:Date.now(),
+    sale:{number:prepared.data.deliveryNumber,paid:prepared.data.quantity,free:prepared.data.freeQuantity,
+      unit:prepared.data.priceWithVat,grossCents:Math.round(prepared.data.totalWithVat*100)},
+  };
   const save=(c:RouteRecord,etag?:string)=>writeRouteRecord(date,venue,c,etag);
   let etag:string;
   try{etag=(await save(claim,prepared.snapshot?.etag)).etag;}
