@@ -105,13 +105,18 @@ export function StopList({stops,test=false,progress,controls}:{stops:Stop[];test
     </li>;
   };
   return <section aria-label="Zastávky rozvozu" className="space-y-3">
-    {!!stops.length&&<p className="font-semibold">Celá trasa: {qtyText(stops.reduce((a,b)=>a+b.qty,0))}</p>}
-    {!stops.length&&<p>Na tento deň zatiaľ nie sú objednávky.</p>}
-    {!!unfinished.length&&<div className="space-y-2">
-      <h3 className="text-sm font-bold">Na vybavenie ({unfinished.length})</h3>
-      <ol className="divide-y divide-[#d7e4dc] rounded-xl border border-[#d7e4dc]">{unfinished.map(row)}</ol>
-    </div>}
-    {!unfinished.length&&!!completed.length&&<p className="text-sm">Všetky zastávky sú vybavené.</p>}
+    <section aria-labelledby="treba-rozviezt" className="rounded-2xl border-2 border-[#64865e] bg-[#edf6e8]">
+      <div className="flex items-center justify-between gap-3 px-4 py-3">
+        <h3 id="treba-rozviezt" className="text-xl font-extrabold leading-tight text-[#183b2c]">Treba rozviezť</h3>
+        <span className="min-w-9 rounded-full bg-[#153b2c] px-2.5 py-1 text-center text-base font-bold tabular-nums text-white"
+          aria-label={unfinished.length+" zastávok treba vybaviť"}>{unfinished.length}</span>
+      </div>
+      {!!unfinished.length&&<ol className="divide-y divide-[#c5d9c6] border-t border-[#b3cdb3] bg-white/80">{unfinished.map(row)}</ol>}
+      {!unfinished.length&&<p className="border-t border-[#b3cdb3] px-4 py-3 text-sm text-[#36513f]">
+        {completed.length?"Všetky zastávky sú vybavené.":"Na tento deň zatiaľ nie sú objednávky."}
+      </p>}
+    </section>
+    {!!stops.length&&<p className="px-1 text-sm font-medium text-[#415b4d]">Celá trasa: {qtyText(stops.reduce((a,b)=>a+b.qty,0))}</p>}
     {!!completed.length&&<div className="rounded-xl border border-[#d7e4dc] bg-[#f7faf6]">
       <button type="button" aria-expanded={completedOpen} aria-controls="completed-stops" onClick={()=>setCompletedOpen(v=>!v)}
         className="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left font-semibold">
@@ -246,6 +251,12 @@ export default function DriverPortal(){
                 done={closed&&date===day()&&progress?Object.values(progress).filter(s=>s==="sent").length:undefined}
                 remaining={progress?stops.filter(s=>progress[s.venue]!=="sent").map(s=>s.venue):undefined}
                 orderCount={orders} />
+              {closed&&date===day()&&progress===null&&<p className="text-sm">Stav odoslania sa nepodarilo načítať. Pri zastávke ho môžeš overiť.</p>}
+              <StopList key={user.name+"|"+date} stops={stops} progress={progress} controls={s=>closed&&date===day()?<RouteSignature
+                key={user.name+"|"+date+"|"+s.venue} stop={{date,venue:s.venue,ordered:s.qty,plannedFree:s.extraFree??0}} initial={progress?.[s.venue]}
+                localKey={signatureKey(user.name,date,s.venue)} online={online}
+                onState={state=>{if(state!=="ready")setRoute(previous=>previous?.date===date?
+                  {...previous,progress:{...previous.progress,[s.venue]:state}}:previous);}} />:null} />
               {addonNotice?.date===date&&<p role="status" className="rounded-lg bg-[#edf5ed] p-3 text-sm font-semibold">
                 {stops.some(stop=>stop.venue===addonNotice.venue&&stop.qty>=addonNotice.total)?addonNotice.text:
                   routeError?"Doobjednávka je uložená. Obnov rozvoz, aby sa zobrazila.":"Doobjednávka je uložená. Obnovujem trasu…"}
@@ -254,12 +265,6 @@ export default function DriverPortal(){
                 setAddonNotice({date,venue:result.venue,total:result.total,text:`${result.venue}: pridaných +${result.added} ks${result.addedFree?` (z toho ${result.addedFree} grátis)`:""}. Celkom ${result.total} ks.`});
                 setRefresh(n=>n+1);
               }} />}
-              {closed&&date===day()&&progress===null&&<p className="text-sm">Stav odoslania sa nepodarilo načítať. Pri zastávke ho môžeš overiť.</p>}
-              <StopList key={user.name+"|"+date} stops={stops} progress={progress} controls={s=>closed&&date===day()?<RouteSignature
-                key={user.name+"|"+date+"|"+s.venue} stop={{date,venue:s.venue,ordered:s.qty,plannedFree:s.extraFree??0}} initial={progress?.[s.venue]}
-                localKey={signatureKey(user.name,date,s.venue)} online={online}
-                onState={state=>{if(state!=="ready")setRoute(previous=>previous?.date===date?
-                  {...previous,progress:{...previous.progress,[s.venue]:state}}:previous);}} />:null} />
               {closed&&date===day()&&stops.length>0&&<FinishCheck key={user.name+"|"+date} date={date} account={user.name}
                 stops={stops} progress={progress} online={online} />}
             </>}
