@@ -70,3 +70,41 @@ export async function legacyReceipts(date:string){
   const history=z.array(historyItem).max(2000).parse(await new Response(existing.stream).json());
   return new Set(history.filter(h=>h.date===date&&h.status!=="failed").map(h=>normalizeVenue(h.company)));
 }
+
+// Used only by the owner ledger. A month prefix avoids listing per day or
+// scanning across the entire archive; only the dated route JSON is read.
+export async function ownerRouteRecordRange(from:string,to:string){
+  const paths:{path:string;date:string;key:string}[]=[];
+  const shape=/^(20\d\d-\d\d-\d\d)\/([0-9a-f]{20})\.json$/;
+  let month=from.slice(0,7);
+  for(let m=0;m<6&&month<=to.slice(0,7);m++){
+    let cursor:string|undefined;
+    for(let page=0;;page++){
+      if(page>=7)throw Error("Owner route archive exceeds scan limit");
+      const found=await list({prefix:prefix+month+"-",limit:600,...(cursor?{cursor}:{}),abortSignal:AbortSignal.timeout(6000)});
+      for(const blob of found.blobs){
+        if(!blob.pathname.startsWith(prefix+month+"-"))continue;
+        const hit=shape.exec(blob.pathname.slice(prefix.length));
+        if(hit&&hit[1]>=from&&hit[1]<=to)paths.push({path:blob.pathname,date:hit[1],key:hit[2]});
+      }
+      if(paths.length>2800)throw Error("Owner route archive exceeds read limit");
+      if(!found.hasMore)break;
+      if(!found.cursor||found.cursor===cursor)throw Error("Owner route archive could not be enumerated");
+      cursor=found.cursor;
+    }
+    const next=new Date(month+"-01T00:00:00Z");
+    next.setUTCMonth(next.getUTCMonth()+1);
+    month=next.toISOString().slice(0,7);
+  }
+  if(month<=to.slice(0,7))throw Error("Owner route range too wide");
+  const rows:{date:string;key:string;record:RouteRecord|null}[]=[];
+  for(let i=0;i<paths.length;i+=20){
+    rows.push(...await Promise.all(paths.slice(i,i+20).map(async p=>{
+      try{
+        const r=await read(p.path), record=r?.value;
+        return {date:p.date,key:p.key,record:record&&(!record.venue||venueKey(record.venue)===p.key)?record:null};
+      }catch{return {date:p.date,key:p.key,record:null};}
+    })));
+  }
+  return rows;
+}

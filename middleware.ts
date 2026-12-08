@@ -5,7 +5,7 @@ import { verifyToken, SESSION_COOKIE } from "@/lib/auth";
 export async function middleware(request: NextRequest) {
   const path = request.nextUrl.pathname;
   // The driver portal validates its own distinct session and role on every API call.
-  if (path === "/vodic" || path.startsWith("/vodic/") || path === "/api/vodic" || path === "/api/vodic-doklad" || path === "/api/vodic-prehlad") return NextResponse.next();
+  if (path === "/vodic" || path.startsWith("/vodic/") || path === "/api/vodic" || path === "/api/vodic-doklad" || path === "/api/vodic-prehlad" || path === "/api/vodic-obdobie" || path === "/api/vodic-fakturacia") return NextResponse.next();
   const token = request.cookies.get(SESSION_COOKIE)?.value;
 
   if (!token) {

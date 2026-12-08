@@ -3,6 +3,8 @@ import { useEffect, useState } from "react";
 import { AddonForm } from "./addon-form";
 import {FinishCheck,stopAnchor} from "./finish-check";
 import {purgeOfflineDrafts,signatureKey} from "./offline-drafts";
+import { OwnerPeriod } from "./owner-period";
+import { OwnerBilling } from "./owner-billing";
 import { OwnerDaily } from "./owner-daily";
 import { RouteOverview } from "./route-overview";
 import { RouteSignature } from "./test-signature";
@@ -41,7 +43,7 @@ async function api(url="/api/vodic",payload?:unknown){
 export default function DriverPortal(){
   const [user,setUser]=useState<Session|null>(null),[checking,setChecking]=useState(true),[name,setName]=useState(""),[password,setPassword]=useState("");
   const [online,setOnline]=useState(true);
-  const [menu,setMenu]=useState(false),[overview,setOverview]=useState(false);
+  const [menu,setMenu]=useState(false),[overview,setOverview]=useState<"daily"|"period"|"billing"|null>(null);
   const [demo,setDemo]=useState(false),[testSent,setTestSent]=useState(false);
   const [setup,setSetup]=useState(""),[date,setDate]=useState(()=>day()),[stops,setStops]=useState<Stop[]>([]),[closed,setClosed]=useState(false),[refresh,setRefresh]=useState(0);
   const [progress,setProgress]=useState<Progress|null>({}),[orders,setOrders]=useState<number|undefined>();
@@ -94,8 +96,10 @@ export default function DriverPortal(){
             <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
           </button>
           {menu&&<nav id="owner-nav" aria-label="Správca" className="mt-2 grid min-w-44 gap-1 rounded-xl border border-[#d7e4dc] bg-white p-2 text-[#172b25] shadow-lg">
-            <button type="button" className="rounded-lg px-3 py-2 text-left font-semibold hover:bg-[#edf5ed]" onClick={()=>{setOverview(false);setMenu(false);}}>Rozvoz</button>
-            <button type="button" className="rounded-lg px-3 py-2 text-left font-semibold hover:bg-[#edf5ed]" onClick={()=>{setOverview(true);setMenu(false);}}>Denný prehľad</button>
+            <button type="button" className="rounded-lg px-3 py-2 text-left font-semibold hover:bg-[#edf5ed]" onClick={()=>{setOverview(null);setMenu(false);}}>Rozvoz</button>
+            <button type="button" className="rounded-lg px-3 py-2 text-left font-semibold hover:bg-[#edf5ed]" onClick={()=>{setOverview("daily");setMenu(false);}}>Denný prehľad</button>
+            <button type="button" className="rounded-lg px-3 py-2 text-left font-semibold hover:bg-[#edf5ed]" onClick={()=>{setOverview("period");setMenu(false);}}>Týždeň a mesiac</button>
+            <button type="button" className="rounded-lg px-3 py-2 text-left font-semibold hover:bg-[#edf5ed]" onClick={()=>{setOverview("billing");setMenu(false);}}>Doklady na fakturáciu</button>
           </nav>}
         </div>}
       </header>
@@ -107,10 +111,14 @@ export default function DriverPortal(){
         {setup&&<p className="text-sm">Použi aspoň 14 znakov. Heslo si neskôr môžeš zmeniť.</p>}
         <button className={primary} disabled={busy}>{setup?"Aktivovať účet":"Prihlásiť sa"}</button>
       </form>:<>
-        {overview&&user.role==="owner"&&!demo&&<OwnerDaily today={day()} online={online}/>}
-        <div hidden={overview&&user.role==="owner"&&!demo} className="space-y-4">
+        {overview&&user.role==="owner"&&!demo&&<>
+          {overview==="daily"&&<OwnerDaily today={day()} online={online}/>}
+          {overview==="period"&&<OwnerPeriod today={day()} online={online}/>}
+          {overview==="billing"&&<OwnerBilling today={day()} online={online}/>}
+        </>}
+        <div hidden={!!overview&&user.role==="owner"&&!demo} className="space-y-4">
         <section className={box+" space-y-4"}>
-          <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-xl font-bold">{demo?"Dnešný skúšobný rozvoz":date===day()?"Dnešný rozvoz":"Rozvoz na vybraný deň"}</h2><button disabled={busy} className="underline" onClick={()=>void run(async()=>{await api("/api/vodic",{action:"logout"});await purgeOfflineDrafts(user.name).catch(()=>{});setUser(null);setOverview(false);setMenu(false);setAddonNotice(null);setStops([]);setLoaded("");setTestSent(false);})}>Odhlásiť sa</button></div>
+          <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-xl font-bold">{demo?"Dnešný skúšobný rozvoz":date===day()?"Dnešný rozvoz":"Rozvoz na vybraný deň"}</h2><button disabled={busy} className="underline" onClick={()=>void run(async()=>{await api("/api/vodic",{action:"logout"});await purgeOfflineDrafts(user.name).catch(()=>{});setUser(null);setOverview(null);setMenu(false);setAddonNotice(null);setStops([]);setLoaded("");setTestSent(false);})}>Odhlásiť sa</button></div>
           {demo?<div className="space-y-4">
             <RouteOverview venues={[testStop.venue]} done={testSent?1:0} orderCount={1} />
             <p className="rounded-lg border border-[#d1dca2] bg-[#f3f8dc] p-3 text-sm">Skúška na dnes ({new Intl.DateTimeFormat("sk-SK").format(new Date(day()+"T12:00:00Z"))}). Táto zastávka sa nepočíta do skutočných objednávok.</p>
