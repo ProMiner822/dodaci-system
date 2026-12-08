@@ -56,6 +56,28 @@ function BillingNote({doc,ready,onEdit,onClose,onSave,busy,editing}:{
   </li>;
 }
 
+function AccountingExport({today,online}:{today:string;online:boolean}){
+  const current=today.slice(0,7);
+  const [month,setMonth]=useState(current);
+  const date=new Date(today+"T00:00:00Z");
+  const min=new Date(Date.UTC(date.getUTCFullYear(),date.getUTCMonth()-3,1)).toISOString().slice(0,7);
+  const valid=/^20\d\d-(0[1-9]|1[0-2])$/.test(month)&&month>=min&&month<=current;
+  return <section aria-labelledby="owner-export-title" className={light+" space-y-2"}>
+    <h3 id="owner-export-title" className="font-bold">Mesačný export pre účtovníctvo</h3>
+    <p className="text-sm">Potvrdené dodacie listy po prevádzkach, vrátane grátis a čísla priradenej faktúry. CSV pre Excel.</p>
+    <div className="flex flex-wrap items-end gap-2">
+      <label className="grid gap-1 text-sm font-semibold">Mesiac exportu
+        <input type="month" min={min} max={current} value={month} onChange={e=>setMonth(e.target.value)}
+          className="rounded-lg border border-[#adc3b6] bg-white p-2 text-base" />
+      </label>
+      {valid&&online?<a className={button} href={"/api/vodic-export?"+new URLSearchParams({month})}
+        download={"Tropic-dodacie-listy-"+month+".csv"}>Stiahnuť mesačný CSV</a>:
+        <button type="button" className={button} disabled>Stiahnuť mesačný CSV</button>}
+    </div>
+    {!valid&&<p role="status" className="text-sm">Vyber tento mesiac alebo jeden z troch predchádzajúcich.</p>}
+  </section>;
+}
+
 export function OwnerBilling({today,online}:{today:string;online:boolean}){
   const month=today.slice(0,7)+"-01",min=day(today,-89);
   const [from,setFrom]=useState(month),[to,setTo]=useState(today),[rev,setRev]=useState(0);
@@ -95,6 +117,7 @@ export function OwnerBilling({today,online}:{today:string;online:boolean}){
   }
   return <section aria-labelledby="owner-billing-title" className="space-y-4 rounded-2xl bg-[#e8f1e9] p-4">
     <div><p className="text-xs font-bold tracking-widest text-[#415b4d]">LEN PRE SPRÁVCU</p><h2 id="owner-billing-title" className="text-2xl font-bold">Doklady na fakturáciu</h2></div>
+    <AccountingExport today={today} online={online}/>
     <p className={light+" text-sm"}>Zobrazuje potvrdené dodacie listy. Ak už faktúra existuje, ulož sem jej číslo. Tým sa faktúra nevytvára, neposiela ani neupravuje.</p>
     <div className="grid min-w-0 grid-cols-2 gap-2">
       <label className="grid min-w-0 gap-1 text-sm font-semibold">Od<input type="date" min={min} max={today} value={from} disabled={busy} onChange={e=>{if(e.target.value){setFrom(e.target.value);reset();}}}

@@ -31,12 +31,18 @@ export class BillingError extends Error {
 }
 export async function readBilling(from:string,to:string){
   if(!validBillingRange(from,to))throw new BillingError("Vyber obdobie v rámci posledných 90 dní.",400);
+  return readBillingDocs(from,to);
+}
+// Both readers use the same confirmed ledger and the same invoice links.
+// Each caller owns access checks and validates the requested period.
+export async function readBillingDocs(from:string,to:string,includeNoCharge=false){
   const ledger=await readOwnerLedger(from,to);
   const charged=ledger.docs.filter(x=>x.grossCents>0);
+  const selected=includeNoCharge?ledger.docs:charged;
   const snapshots=new Map(await Promise.all(
     [...new Set(charged.map(x=>x.date.slice(0,7)))].map(async month=>[month,(await readMonth(month)).rows] as const)
   ));
-  const docs=charged.map(doc=>{
+  const docs=selected.map(doc=>{
     const row=snapshots.get(doc.date.slice(0,7))?.[entryKey(doc.id,doc.date)];
     return {...doc,invoice:row?.invoice??null,revision:row?.revision??null};
   }).sort((a,b)=>a.venue.localeCompare(b.venue,"sk")||b.date.localeCompare(a.date)||a.number.localeCompare(b.number,"sk"));

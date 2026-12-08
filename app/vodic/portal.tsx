@@ -5,6 +5,8 @@ import {FinishCheck,stopAnchor} from "./finish-check";
 import {purgeOfflineDrafts,signatureKey} from "./offline-drafts";
 import { OwnerPeriod } from "./owner-period";
 import { OwnerBilling } from "./owner-billing";
+import { OwnerStock } from "./owner-stock";
+import { OwnerMissing } from "./owner-missing";
 import { OwnerDaily } from "./owner-daily";
 import { RouteOverview } from "./route-overview";
 import { RouteSignature } from "./test-signature";
@@ -43,7 +45,7 @@ async function api(url="/api/vodic",payload?:unknown){
 export default function DriverPortal(){
   const [user,setUser]=useState<Session|null>(null),[checking,setChecking]=useState(true),[name,setName]=useState(""),[password,setPassword]=useState("");
   const [online,setOnline]=useState(true);
-  const [menu,setMenu]=useState(false),[overview,setOverview]=useState<"daily"|"period"|"billing"|null>(null);
+  const [menu,setMenu]=useState(false),[overview,setOverview]=useState<"daily"|"period"|"billing"|"stock"|"missing"|null>(null);
   const [demo,setDemo]=useState(false),[testSent,setTestSent]=useState(false);
   const [setup,setSetup]=useState(""),[date,setDate]=useState(()=>day()),[stops,setStops]=useState<Stop[]>([]),[closed,setClosed]=useState(false),[refresh,setRefresh]=useState(0);
   const [progress,setProgress]=useState<Progress|null>({}),[orders,setOrders]=useState<number|undefined>();
@@ -100,6 +102,8 @@ export default function DriverPortal(){
             <button type="button" className="rounded-lg px-3 py-2 text-left font-semibold hover:bg-[#edf5ed]" onClick={()=>{setOverview("daily");setMenu(false);}}>Denný prehľad</button>
             <button type="button" className="rounded-lg px-3 py-2 text-left font-semibold hover:bg-[#edf5ed]" onClick={()=>{setOverview("period");setMenu(false);}}>Týždeň a mesiac</button>
             <button type="button" className="rounded-lg px-3 py-2 text-left font-semibold hover:bg-[#edf5ed]" onClick={()=>{setOverview("billing");setMenu(false);}}>Doklady na fakturáciu</button>
+            <button type="button" className="rounded-lg px-3 py-2 text-left font-semibold hover:bg-[#edf5ed]" onClick={()=>{setOverview("stock");setMenu(false);}}>Sklad</button>
+            <button type="button" className="rounded-lg px-3 py-2 text-left font-semibold hover:bg-[#edf5ed]" onClick={()=>{setOverview("missing");setMenu(false);}}>Kontrola objednávok</button>
           </nav>}
         </div>}
       </header>
@@ -112,9 +116,14 @@ export default function DriverPortal(){
         <button className={primary} disabled={busy}>{setup?"Aktivovať účet":"Prihlásiť sa"}</button>
       </form>:<>
         {overview&&user.role==="owner"&&!demo&&<>
-          {overview==="daily"&&<OwnerDaily today={day()} online={online}/>}
+          {overview==="daily"&&<>
+            <OwnerMissing today={day()} online={online} compact/>
+            <OwnerDaily today={day()} online={online}/>
+          </>}
           {overview==="period"&&<OwnerPeriod today={day()} online={online}/>}
           {overview==="billing"&&<OwnerBilling today={day()} online={online}/>}
+          {overview==="stock"&&<OwnerStock today={day()} online={online}/>}
+          {overview==="missing"&&<OwnerMissing today={day()} online={online}/>}
         </>}
         <div hidden={!!overview&&user.role==="owner"&&!demo} className="space-y-4">
         <section className={box+" space-y-4"}>
