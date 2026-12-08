@@ -11,7 +11,7 @@ import { generateDeliveryPDF, type PDFData } from "./pdf";
 import { getCompanies } from "./storage";
 
 import { DriverRouteError as LiveNoteError, extraQty, extraFree, legacyReceipts, normalizeVenue as normalize, readRouteRecord,
-  receiptPath, routeState, venueKey as key, writeRouteRecord, type RouteRecord } from "./driver-route-records";
+  receiptPath, routeState, supplementalCubicon, supplementalCubiconBase, venueKey as key, writeRouteRecord, type RouteRecord } from "./driver-route-records";
 export { DriverRouteError as LiveNoteError } from "./driver-route-records";
 
 const email=z.email().max(254);
@@ -29,14 +29,18 @@ async function activeStop(selection:Selection){
   const base=hits.length===1&&hits[0].venue===selection.venue?hits[0]:null;
   if((hits.length&&!base)||(!base&&(!extra||record?.venue!==selection.venue)))
     throw new LiveNoteError("Táto prevádzka nie je jednoznačne v dnešnom rozvoze.",404);
-  return {stop:{venue:selection.venue,qty:(base?.qty??0)+extra,plannedFree:extraFree(record)},snapshot};
+  const separate=selection.venue===supplementalCubicon&&record?.supplementOf===supplementalCubiconBase&&!base;
+  if((selection.venue===supplementalCubicon||record?.supplementOf)&&!separate)
+    throw new LiveNoteError("Samostatná dodávka nie je potvrdená.",404);
+  return {stop:{venue:selection.venue,qty:(base?.qty??0)+extra,plannedFree:extraFree(record),
+    customer:separate?supplementalCubiconBase:selection.venue,separate},snapshot};
 }
 function smtpUser(){
   const p=email.safeParse(process.env.GMAIL_USER?.trim().toLowerCase());
   if(!p.success||!process.env.GMAIL_APP_PASSWORD)throw new LiveNoteError("Odosielanie nie je nastavené. Ozvi sa správcovi.",503);
   return p.data;
 }
-async function eligibleCompany(venue:string,date:string){
+async function eligibleCompany(venue:string,date:string,separate=false){
   const [registry,history]=await Promise.all([getCompanies(),legacyReceipts(date)]);
   const name=normalize(venue);
   const hits=registry.filter(c=>typeof c.name==="string"&&normalize(c.name)===name);
@@ -44,14 +48,14 @@ async function eligibleCompany(venue:string,date:string){
   const c=hits[0], e=email.safeParse(c.email?.trim().toLowerCase());
   if(!e.success||!Number.isFinite(c.priceWithVat)||c.priceWithVat<=0||c.priceWithVat>1000||!c.address?.trim()||!c.ico?.trim())
     throw new LiveNoteError("V adresári chýba e-mail, cena, adresa alebo IČO. Ozvi sa správcovi.");
-  if(history.has(name))
+  if(!separate&&history.has(name))
     throw new LiveNoteError("Dodací list už je v pôvodnom archíve. Ďalší sa neodošle.");
   return {...c,email:e.data};
 }
 export async function liveDetails(selection:Selection){
   const {stop,snapshot}=await activeStop(selection),state=routeState(snapshot?.value);
   if(state!=="ready")return {state};
-  await eligibleCompany(stop.venue,selection.date);
+  await eligibleCompany(stop.customer,selection.date,stop.separate);
   smtpUser();
   return {state,ordered:stop.qty,plannedFree:stop.plannedFree,allowFree:driverAllowsFree(stop.venue)};
 }
@@ -67,7 +71,7 @@ export async function liveDraft(selection:Selection,delivered:number,freeQuantit
   if(state!=="ready")return {state} as const;
   if(freeQuantity>delivered||(!driverAllowsFree(stop.venue)&&freeQuantity>0))
     throw new LiveNoteError("Skontroluj počet kusov grátis.",400);
-  const c=await eligibleCompany(stop.venue,selection.date),from=smtpUser(),date=selection.date;
+  const c=await eligibleCompany(stop.customer,selection.date,stop.separate),from=smtpUser(),date=selection.date;
   const deliveryNumber="DL-"+date.replace(/-/g,"")+"-R"+key(stop.venue).slice(0,12);
   const quantity=delivered-freeQuantity, priceWithVat=c.priceWithVat;
   const data:PDFData={

@@ -3,7 +3,7 @@ import {get} from "@vercel/blob";
 import {z} from "zod";
 import {normalizeVenue,ownerRouteRecordRange,routeState,venueKey} from "./driver-route-records";
 
-export type LedgerDoc={id:string;number:string;date:string;venue:string;paid:number;free:number;grossCents:number;source:"legacy"|"driver"};
+export type LedgerDoc={id:string;number:string;date:string;venue:string;paid:number;free:number;grossCents:number;source:"legacy"|"driver";routeVenue?:string};
 export type LedgerIssue={date:string;venue:string|null};
 
 const entry=z.object({
@@ -58,14 +58,14 @@ export async function readOwnerLedger(from:string,to:string):Promise<{docs:Ledge
 
   for(const {date,key,record} of routes){
     const stop=topicKey(date,key);
-    const venue=record?.venue??archiveStops.get(stop)??null;
+    const venue=record?.supplementOf??record?.venue??archiveStops.get(stop)??null;
     if(!record){uncertain(date,venue,key);continue;}
     const state=routeState(record);
     if(state==="ready")continue;
     if(state!=="sent"||!record.sale||!venue){uncertain(date,venue,key);continue;}
     if(archiveStops.has(stop)||signatures.has(record.sale.number)){uncertain(date,venue,key);continue;}
     const doc=withId({number:record.sale.number,date,venue,paid:record.sale.paid,free:record.sale.free,
-      grossCents:record.sale.grossCents,source:"driver"});
+      grossCents:record.sale.grossCents,source:"driver",...(record.supplementOf&&record.venue?{routeVenue:record.venue}:{})});
     signatures.set(doc.number,doc);
     failed.delete(stop);
     docs.push(doc);

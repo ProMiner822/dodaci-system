@@ -69,7 +69,7 @@ export async function GET(r:NextRequest) {
     if(mode==="session")return reply({name:session.name,role:session.role});
     const date=url.searchParams.get("date")||"";
     if(!driverDate(date))return error("Vyber platný deň.",400);
-    if(mode==="add-ons")return reply({venues:await addonChoices(date)});
+    if(mode==="add-ons")return reply({venues:await addonChoices(date,session.role==="owner")});
     if(mode==="finish")return reply(await inspectFinish(date));
     if(mode!=="route")return error("Vyber platný deň.",400);
     return reply(await routeWithAddons(await fetchDriverRoute(date)));
@@ -105,7 +105,7 @@ export async function POST(r:NextRequest) {
     if(!session)return deny();
     if(b.action==="add-on"){
       if(new URL(r.url).origin!=="https://www.tropikavokado.sk")return deny();
-      return reply(await appendAddon({date:b.date,venue:b.venue,qty:b.qty,free:b.free,requestId:b.requestId},session.name));
+      return reply(await appendAddon({date:b.date,venue:b.venue,qty:b.qty,free:b.free,requestId:b.requestId},session.name,session.role==="owner"));
     }
     if(b.action==="finish"){
       if(new URL(r.url).origin!=="https://www.tropikavokado.sk")return deny();

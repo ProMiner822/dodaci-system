@@ -5,7 +5,7 @@ import { driverAllowsFree } from "./driver-quantities";
 import { getCompanies } from "./storage";
 import type { Company } from "./types";
 import { DriverRouteError, extraQty, extraFree, legacyReceipts, maxAddition, maxRouteStopQty, normalizeVenue,
-  readRouteRecord, routeRecords, routeState, venueKey, writeRouteRecord, type RouteProgress } from "./driver-route-records";
+  readRouteRecord, routeRecords, routeState, supplementalCubicon, supplementalCubiconBase, venueKey, writeRouteRecord, type RouteProgress } from "./driver-route-records";
 
 export const addonFields={
   date:z.string().regex(/^20\d\d-\d\d-\d\d$/), venue:z.string().trim().min(1).max(100),
@@ -51,32 +51,49 @@ export async function routeWithAddons(plan:Plan){
     ...(plan.orderCount===undefined?{}:{orderCount:plan.orderCount+additionsCount})};
 }
 
-export async function addonChoices(date:string){
+export async function addonChoices(date:string,allowSupplement=false){
   if(date!==driverToday())throw new DriverRouteError(dayHint);
   const [route,companies,manual]=await Promise.all([fetchDriverRoute(date),getCompanies(),legacyReceipts(date)]);
   if(!route.closed)throw new DriverRouteError(dayHint);
   const records=await routeRecords(date);
   const ordered=new Map(route.stops.map(s=>[normalizeVenue(s.venue),s.venue]));
-  const venues=[...roster(companies)].flatMap(([k,c])=>{
+  const rosterByName=roster(companies);
+  const venues=[...rosterByName].flatMap(([k,c])=>{
     if(!validAddress(c)||manual.has(k)||routeState(records.get(venueKey(c.name)))!=="ready")return [];
     return [ordered.get(k)??c.name.trim()];
   });
+  const second=records.get(venueKey(supplementalCubicon));
+  if(allowSupplement&&!rosterByName.has(normalizeVenue(supplementalCubicon))&&
+      !ordered.has(normalizeVenue(supplementalCubicon))&&validAddress(rosterByName.get(normalizeVenue(supplementalCubiconBase)))&&
+      (routeState(records.get(venueKey(supplementalCubiconBase)))==="sent"||manual.has(normalizeVenue(supplementalCubiconBase)))&&
+      (!second||second.supplementOf===supplementalCubiconBase)&&routeState(second)==="ready")
+    venues.push(supplementalCubicon);
   return venues.sort((a,b)=>a.localeCompare(b,"sk"));
 }
-export async function appendAddon(raw:z.infer<typeof addSchema>,actor:string){
+export async function appendAddon(raw:z.infer<typeof addSchema>,actor:string,allowSupplement=false){
   const {date,venue,qty,requestId,free=0}=addSchema.parse(raw);
   if(date!==driverToday())throw new DriverRouteError(dayHint);
   const [plan,companies,manual]=await Promise.all([fetchDriverRoute(date),getCompanies(),legacyReceipts(date)]);
   if(!plan.closed)throw new DriverRouteError(dayHint);
-  const k=normalizeVenue(venue),company=roster(companies).get(k);
+  const k=normalizeVenue(venue),isSupplement=k===normalizeVenue(supplementalCubicon);
+  if(isSupplement&&(!allowSupplement||venue!==supplementalCubicon))
+    throw new DriverRouteError("Samostatnú dodávku môže pridať len správca.",403);
+  const directory=roster(companies);
+  const cubiconKey=normalizeVenue(supplementalCubiconBase);
+  const company=directory.get(isSupplement?cubiconKey:k);
   if(!validAddress(company))throw new DriverRouteError("Vyber prevádzku s adresou z adresára.",400);
   const stops=plan.stops.filter(s=>normalizeVenue(s.venue)===k);
-  if(stops.length>1)throw new DriverRouteError("Prevádzka je v rozvoze nejednoznačná. Ozvi sa správcovi.");
-  const stop=stops[0],name=stop?.venue??company.name.trim(),base=stop?.qty??0;
+  if(stops.length>1||(isSupplement&&(stops.length>0||directory.has(k))))
+    throw new DriverRouteError("Prevádzka je v rozvoze nejednoznačná. Ozvi sa správcovi.");
+  if(isSupplement&&!manual.has(cubiconKey)&&routeState((await readRouteRecord(date,supplementalCubiconBase))?.value)!=="sent")
+    throw new DriverRouteError("Ďalšiu dodávku pridaj až po odoslaní prvého dokladu.");
+  const stop=stops[0],name=isSupplement?supplementalCubicon:stop?.venue??company.name.trim(),base=stop?.qty??0;
   if(free>qty||(free>0&&!driverAllowsFree(name)))
     throw new DriverRouteError("Grátis môže byť len časť pridaných kusov a iba pre povolenú prevádzku.",400);
   for(let i=0;i<5;i++){
     const snapshot=await readRouteRecord(date,name), record=snapshot?.value;
+    if(isSupplement&&record&&record.supplementOf!==supplementalCubiconBase)
+      throw new DriverRouteError("Ďalšia dodávka už má iný typ záznamu. Počet sa nezmenil.");
     const prior=record?.additions?.find(a=>a.id===requestId);
     if(prior){
       if(prior.qty!==qty||(prior.free??0)!==free||prior.by!==actor)throw new DriverRouteError("Táto doobjednávka už bola spracovaná s inými údajmi.");
@@ -90,6 +107,7 @@ export async function appendAddon(raw:z.infer<typeof addSchema>,actor:string){
     try{
       await writeRouteRecord(date,name,{
         state:"ready",created:record?.created??now,venue:name,address:company.address.trim().slice(0,180),
+        ...(isSupplement?{supplementOf:supplementalCubiconBase}:{}),
         additions:[...(record?.additions??[]),{id:requestId,qty,free,at:now,by:actor}],
       },snapshot?.etag);
       return {venue:name,added:qty,addedFree:free,total:base+extraQty(record)+qty};

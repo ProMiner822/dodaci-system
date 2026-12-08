@@ -91,7 +91,7 @@ export async function readOwnerStock(date:string){
   let free:number|null=ledger?0:null;
   if(ledger){
     for(const doc of ledger.docs){
-      const k=normalizeVenue(doc.venue),total=doc.paid+doc.free;
+      const k=normalizeVenue(doc.routeVenue??doc.venue),total=doc.paid+doc.free;
       actual.set(k,(actual.get(k)??0)+total);
       delivered=(delivered??0)+total;free=(free??0)+doc.free;
     }

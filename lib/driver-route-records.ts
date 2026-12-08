@@ -9,6 +9,8 @@ export const venueKey=(venue:string)=>createHash("sha256").update(normalizeVenue
 const root=(date:string,venue:string)=>prefix+date+"/"+venueKey(venue);
 export const receiptPath=(date:string,venue:string)=>root(date,venue)+".pdf";
 const recordPath=(date:string,venue:string)=>root(date,venue)+".json";
+export const supplementalCubiconBase="EDOKIN Cubicon";
+export const supplementalCubicon="EDOKIN Cubicon · ďalšia dodávka";
 export const maxAddition=2000;
 export const maxRouteStopQty=100000;
 const addition=z.object({id:z.uuid(),qty:z.number().int().min(1).max(maxAddition),free:z.number().int().min(0).max(maxAddition).optional(),at:z.number(),by:z.string().min(1).max(30)}).refine(a=>(a.free??0)<=a.qty);
@@ -18,7 +20,7 @@ const sale=z.object({
 }).refine(v=>v.paid+v.free<=maxRouteStopQty);
 const schema=z.object({
   state:z.enum(["ready","sending","sent","review"]),created:z.number(),messageId:z.string().optional(),sale:sale.optional(),
-  venue:z.string().min(1).max(100).optional(),address:z.string().max(180).optional(),additions:z.array(addition).max(100).optional(),
+  venue:z.string().min(1).max(100).optional(),supplementOf:z.literal(supplementalCubiconBase).optional(),address:z.string().max(180).optional(),additions:z.array(addition).max(100).optional(),
 });
 export type RouteRecord=z.infer<typeof schema>;
 export type RouteRecordSnapshot=Awaited<ReturnType<typeof readRouteRecord>>;
@@ -33,7 +35,10 @@ export const extraFree=(value?:RouteRecord)=>value?.additions?.reduce((total,ent
 
 async function read(path:string){
   const r=await readPortalJson<unknown>(path);
-  return r?{value:schema.parse(r.value),etag:r.etag}:null;
+  if(!r)return null;
+  const value=schema.parse(r.value);
+  if(value.supplementOf&&value.venue!==supplementalCubicon)throw Error("Invalid supplementary stop");
+  return {value,etag:r.etag};
 }
 export const readRouteRecord=(date:string,venue:string)=>read(recordPath(date,venue));
 export async function writeRouteRecord(date:string,venue:string,record:RouteRecord,etag?:string){

@@ -67,7 +67,9 @@ export function AddonForm({date,onAdded}:{date:string;onAdded:(result:Saved)=>vo
           <input className={field} type="number" inputMode="numeric" min="0" max={Number(qty)||0} step="1" value={free} disabled={busy} onChange={e=>setFree(e.target.value)} placeholder="0"/>
         </label>}
         {freeCount>0&&validFree&&<p className="text-sm">{Number(qty)-freeCount} ks platených, {freeCount} ks grátis.</p>}
-        <p className="text-sm">Kusy sa pripočítajú k dnešnej nákladke.</p>
+        <p className="text-sm">{venue==="EDOKIN Cubicon · ďalšia dodávka"
+          ?"Vznikne samostatná zastávka s novým dodacím listom. Pôvodný doklad sa nezmení."
+          :"Kusy sa pripočítajú k dnešnej nákladke."}</p>
         <button className={primary} disabled={busy||!venue||!/^\d+$/.test(qty)||Number(qty)<1||Number(qty)>2000||!validFree}>{busy?"Ukladám…":"Uložiť doobjednávku"}</button>
       </form>}
     <button type="button" className="rounded-lg border border-[#adc3b6] px-3 py-2 font-semibold" disabled={busy}
