@@ -75,8 +75,8 @@ export function SlideAction({label,onConfirm,disabled=false,busy=false}:Props){
         style={{width:offset>0?offset+50:0}} />
       <span className="pointer-events-none relative mx-auto">{busy||localBusy?"Potvrdzujem…":label}<span className="block text-xs font-medium text-[#d3ebac]">Potiahni doprava</span></span>
       <div
-        className={`absolute left-[6px] top-1/2 grid h-11 w-11 -translate-y-1/2 touch-pan-y place-items-center rounded-lg bg-[#d9f59e] text-[#153b2c] ${inactive?"cursor-default":dragging?"cursor-grabbing":"cursor-grab transition-transform motion-reduce:transition-none"}`}
-        style={{transform:`translate3d(${offset}px,-50%,0)`,touchAction:"pan-y"}}
+        className={`absolute left-[6px] inset-y-0 my-auto grid h-11 w-11 touch-pan-y place-items-center rounded-lg bg-[#d9f59e] text-[#153b2c] ${inactive?"cursor-default":dragging?"cursor-grabbing":"cursor-grab transition-transform motion-reduce:transition-none"}`}
+        style={{transform:`translate3d(${offset}px,0,0)`,touchAction:"pan-y"}}
         onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp}
         onPointerCancel={pointerCancelled} onLostPointerCapture={pointerCancelled}>
         <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
