@@ -13,6 +13,9 @@ import { RouteSignature } from "./test-signature";
 type Session={name:string;role:"owner"|"driver"};
 type Stop={venue:string;address:string;qty:number;extraQty?:number;extraFree?:number};
 type Progress=Record<string,"sending"|"sent"|"review">;
+type RouteSnapshot={date:string;stops:Stop[];closed:boolean;progress:Progress|null;orders:number|undefined};
+const emptyStops:Stop[]=[];
+
 const box="rounded-2xl border border-[#d7e4dc] bg-white p-5";
 const field="w-full rounded-lg border border-[#adc3b6] bg-white px-3 py-2 text-[#172b25]";
 const primary="rounded-lg bg-[#153b2c] px-4 py-2 font-semibold text-white disabled:opacity-50";
@@ -30,6 +33,7 @@ const stopStatus={
 } as const;
 export function StopList({stops,test=false,progress,controls}:{stops:Stop[];test?:boolean;progress?:Progress|null;controls?:(stop:Stop)=>React.ReactNode}){
   const [expanded,setExpanded]=useState<string|null>(null);
+  const [completedOpen,setCompletedOpen]=useState(false);
   // A collapsed stop keeps its signature component after first open, preserving
   // any in-progress fields and the local draft while another stop is open.
   const [visited,setVisited]=useState<ReadonlySet<string>>(()=>new Set());
@@ -40,6 +44,7 @@ export function StopList({stops,test=false,progress,controls}:{stops:Stop[];test
       const id=hash.slice(1);
       const stop=stops.find((_,i)=>id===stopAnchor(i));
       if(!stop)return false;
+      if(progress?.[stop.venue]==="sent")setCompletedOpen(true);
       setExpanded(stop.venue);
       setVisited(previous=>previous.has(stop.venue)?previous:new Set([...previous,stop.venue]));
       setJump({id});
@@ -63,7 +68,7 @@ export function StopList({stops,test=false,progress,controls}:{stops:Stop[];test
     window.addEventListener("hashchange",onHash);
     document.addEventListener("click",onLink);
     return ()=>{window.removeEventListener("hashchange",onHash);document.removeEventListener("click",onLink);};
-  },[stops]);
+  },[stops,progress]);
   useEffect(()=>{
     if(!jump)return;
     const target=document.getElementById(jump.id);
@@ -74,34 +79,50 @@ export function StopList({stops,test=false,progress,controls}:{stops:Stop[];test
     setExpanded(previous=>previous===venue?null:venue);
     setVisited(previous=>previous.has(venue)?previous:new Set([...previous,venue]));
   }
-  return <>
-    <p className="font-semibold">Na naloženie: {qtyText(stops.reduce((a,b)=>a+b.qty,0))}</p>
+  const indexed=stops.map((stop,index)=>({stop,index}));
+  const unfinished=indexed.filter(({stop})=>progress?.[stop.venue]!=="sent");
+  const completed=indexed.filter(({stop})=>progress?.[stop.venue]==="sent");
+  const row=({stop:s,index:i}:typeof indexed[number])=>{
+    const id=stopAnchor(i),open=expanded===s.venue;
+    const state=progress?.[s.venue];
+    const badge=state?stopStatus[state]:null;
+    return <li id={id} className="scroll-mt-4" key={s.venue}>
+      <button type="button" id={id+"-row"} aria-expanded={open} aria-controls={id+"-detail"} onClick={()=>toggle(s.venue)}
+        className="flex min-h-11 w-full items-center gap-2 rounded-sm px-3 py-2 text-left focus-visible:outline-2 focus-visible:outline-[#426c52]">
+        <span className="min-w-0 flex-1 break-words font-semibold leading-snug">{s.venue}</span>
+        {test&&<span className="shrink-0 rounded-full bg-[#ddf4a9] px-2 py-1 text-[11px] font-bold text-[#153b2c]">TEST</span>}
+        {badge&&<span className={"shrink-0 rounded-full px-2 py-1 text-[11px] font-semibold "+badge.color}>{badge.label}</span>}
+        <svg aria-hidden="true" className={"h-4 w-4 shrink-0 text-[#4b6155]"+(open?" rotate-180":"")} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="m3.5 6 4.5 4.5L12.5 6"/></svg>
+      </button>
+      <div id={id+"-detail"} aria-labelledby={id+"-row"} role="region" hidden={!open}>
+        {visited.has(s.venue)&&<div className="space-y-1 border-t border-[#d7e4dc] bg-[#edf5ed] p-3 text-sm">
+          {s.address&&<p>{s.address}</p>}<p className="font-semibold">{qtyText(s.qty)}</p>
+          {!!s.extraQty&&<p className="font-semibold">Doobjednané: +{s.extraQty} ks <span className="font-normal">· Pôvodne {s.qty-s.extraQty} ks</span></p>}
+          {!!s.extraFree&&<p>Z toho grátis: {s.extraFree} ks</p>}
+          {controls?.(s)}
+        </div>}
+      </div>
+    </li>;
+  };
+  return <section aria-label="Zastávky rozvozu" className="space-y-3">
+    {!!stops.length&&<p className="font-semibold">Celá trasa: {qtyText(stops.reduce((a,b)=>a+b.qty,0))}</p>}
     {!stops.length&&<p>Na tento deň zatiaľ nie sú objednávky.</p>}
-    {!!stops.length&&<ol className="divide-y divide-[#d7e4dc] rounded-xl border border-[#d7e4dc]">
-      {stops.map((s,i)=>{
-        const id=stopAnchor(i),open=expanded===s.venue;
-        const state=progress?.[s.venue];
-        const badge=state?stopStatus[state]:null;
-        return <li id={id} className="scroll-mt-4" key={s.venue}>
-          <button type="button" id={id+"-row"} aria-expanded={open} aria-controls={id+"-detail"} onClick={()=>toggle(s.venue)}
-            className="flex min-h-11 w-full items-center gap-2 rounded-sm px-3 py-2 text-left focus-visible:outline-2 focus-visible:outline-[#426c52]">
-            <span className="min-w-0 flex-1 break-words font-semibold leading-snug">{s.venue}</span>
-            {test&&<span className="shrink-0 rounded-full bg-[#ddf4a9] px-2 py-1 text-[11px] font-bold text-[#153b2c]">TEST</span>}
-            {badge&&<span className={"shrink-0 rounded-full px-2 py-1 text-[11px] font-semibold "+badge.color}>{badge.label}</span>}
-            <svg aria-hidden="true" className={"h-4 w-4 shrink-0 text-[#4b6155]"+(open?" rotate-180":"")} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="m3.5 6 4.5 4.5L12.5 6"/></svg>
-          </button>
-          <div id={id+"-detail"} aria-labelledby={id+"-row"} role="region" hidden={!open}>
-            {visited.has(s.venue)&&<div className="space-y-1 border-t border-[#d7e4dc] bg-[#edf5ed] p-3 text-sm">
-              {s.address&&<p>{s.address}</p>}<p className="font-semibold">{qtyText(s.qty)}</p>
-              {!!s.extraQty&&<p className="font-semibold">Doobjednané: +{s.extraQty} ks <span className="font-normal">· Pôvodne {s.qty-s.extraQty} ks</span></p>}
-              {!!s.extraFree&&<p>Z toho grátis: {s.extraFree} ks</p>}
-              {controls?.(s)}
-            </div>}
-          </div>
-        </li>;
-      })}
-    </ol>}
-  </>;
+    {!!unfinished.length&&<div className="space-y-2">
+      <h3 className="text-sm font-bold">Na vybavenie ({unfinished.length})</h3>
+      <ol className="divide-y divide-[#d7e4dc] rounded-xl border border-[#d7e4dc]">{unfinished.map(row)}</ol>
+    </div>}
+    {!unfinished.length&&!!completed.length&&<p className="text-sm">Všetky zastávky sú vybavené.</p>}
+    {!!completed.length&&<div className="rounded-xl border border-[#d7e4dc] bg-[#f7faf6]">
+      <button type="button" aria-expanded={completedOpen} aria-controls="completed-stops" onClick={()=>setCompletedOpen(v=>!v)}
+        className="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left font-semibold">
+        Dokončené ({completed.length})
+        <svg aria-hidden="true" className={"h-4 w-4 shrink-0"+(completedOpen?" rotate-180":"")} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="m3.5 6 4.5 4.5L12.5 6"/></svg>
+      </button>
+      <div id="completed-stops" hidden={!completedOpen}>
+        {completedOpen&&<ol className="divide-y divide-[#d7e4dc] border-t border-[#d7e4dc]">{completed.map(row)}</ol>}
+      </div>
+    </div>}
+  </section>;
 }
 async function api(url="/api/vodic",payload?:unknown){
   const res=await fetch(url,{cache:"no-store",...(payload?{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(payload)}:{})});
@@ -112,10 +133,12 @@ export default function DriverPortal(){
   const [online,setOnline]=useState(true);
   const [menu,setMenu]=useState(false),[overview,setOverview]=useState<"daily"|"period"|"billing"|"stock"|"missing"|null>(null);
   const [demo,setDemo]=useState(false),[testSent,setTestSent]=useState(false);
-  const [setup,setSetup]=useState(""),[date,setDate]=useState(()=>day()),[stops,setStops]=useState<Stop[]>([]),[closed,setClosed]=useState(false),[refresh,setRefresh]=useState(0);
-  const [progress,setProgress]=useState<Progress|null>({}),[orders,setOrders]=useState<number|undefined>();
-  const [addonNotice,setAddonNotice]=useState<{date:string;text:string}|null>(null);
-  const [loaded,setLoaded]=useState(""),[routeError,setRouteError]=useState(""),[error,setError]=useState(""),[note,setNote]=useState(""),[busy,setBusy]=useState(false);
+  const [setup,setSetup]=useState(""),[date,setDate]=useState(()=>day()),[refresh,setRefresh]=useState(0);
+  const [route,setRoute]=useState<RouteSnapshot|null>(null);
+  const {stops,closed,progress,orders}=route??{stops:emptyStops,closed:false,progress:null,orders:undefined};
+  const loaded=route?.date;
+  const [addonNotice,setAddonNotice]=useState<{date:string;text:string;venue:string;total:number}|null>(null);
+  const [routeError,setRouteError]=useState(""),[error,setError]=useState(""),[note,setNote]=useState(""),[busy,setBusy]=useState(false);
   const [current,setCurrent]=useState(""),[next,setNext]=useState("");
   useEffect(()=>{
     const update=()=>setOnline(navigator.onLine);
@@ -140,7 +163,16 @@ export default function DriverPortal(){
     setRouteError("");setNote("");
     fetch("/api/vodic?mode=route&date="+encodeURIComponent(date),{cache:"no-store",signal:c.signal}).then(async res=>{
       const p=await res.json();if(!res.ok)throw Error(p.error);
-      if(!c.signal.aborted){setStops(p.stops);setClosed(p.closed);setProgress(p.progress??null);setOrders(typeof p.orderCount==="number"?p.orderCount:undefined);setLoaded(date);}
+      if(p.date!==date||!Array.isArray(p.stops)||typeof p.closed!=="boolean")throw Error("Neplatný deň rozvozu.");
+      if(!c.signal.aborted)setRoute(previous=>{
+        const progress:Progress|null=p.progress&&typeof p.progress==="object"?{...p.progress}:null;
+        // A slow route read must not undo an already acknowledged send.
+        if(progress&&previous?.date===date&&previous.progress){
+          for(const [venue,state] of Object.entries(previous.progress))
+            if(state==="sent"&&p.stops.some((stop:Stop)=>stop.venue===venue))progress[venue]="sent";
+        }
+        return {date,stops:p.stops,closed:p.closed,progress,orders:typeof p.orderCount==="number"?p.orderCount:undefined};
+      });
     }).catch(e=>{if(!c.signal.aborted)setRouteError(e.message);});
     return ()=>c.abort();
   },[user,date,refresh,demo]);
@@ -192,7 +224,7 @@ export default function DriverPortal(){
         </>}
         <div hidden={!!overview&&user.role==="owner"&&!demo} className="space-y-4">
         <section className={box+" space-y-4"}>
-          <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-xl font-bold">{demo?"Dnešný skúšobný rozvoz":date===day()?"Dnešný rozvoz":"Rozvoz na vybraný deň"}</h2><button disabled={busy} className="underline" onClick={()=>void run(async()=>{await api("/api/vodic",{action:"logout"});await purgeOfflineDrafts(user.name).catch(()=>{});setUser(null);setOverview(null);setMenu(false);setAddonNotice(null);setStops([]);setLoaded("");setTestSent(false);})}>Odhlásiť sa</button></div>
+          <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-xl font-bold">{demo?"Dnešný skúšobný rozvoz":date===day()?"Dnešný rozvoz":"Rozvoz na vybraný deň"}</h2><button disabled={busy} className="underline" onClick={()=>void run(async()=>{await api("/api/vodic",{action:"logout"});await purgeOfflineDrafts(user.name).catch(()=>{});setUser(null);setOverview(null);setMenu(false);setAddonNotice(null);setRoute(null);setTestSent(false);})}>Odhlásiť sa</button></div>
           {demo?<div className="space-y-4">
             <RouteOverview venues={[testStop.venue]} done={testSent?1:0} orderCount={1} />
             <p className="rounded-lg border border-[#d1dca2] bg-[#f3f8dc] p-3 text-sm">Skúška na dnes ({new Intl.DateTimeFormat("sk-SK").format(new Date(day()+"T12:00:00Z"))}). Táto zastávka sa nepočíta do skutočných objednávok.</p>
@@ -214,16 +246,20 @@ export default function DriverPortal(){
                 done={closed&&date===day()&&progress?Object.values(progress).filter(s=>s==="sent").length:undefined}
                 remaining={progress?stops.filter(s=>progress[s.venue]!=="sent").map(s=>s.venue):undefined}
                 orderCount={orders} />
-              {addonNotice?.date===date&&<p role="status" className="rounded-lg bg-[#edf5ed] p-3 text-sm font-semibold">{addonNotice.text}</p>}
+              {addonNotice?.date===date&&<p role="status" className="rounded-lg bg-[#edf5ed] p-3 text-sm font-semibold">
+                {stops.some(stop=>stop.venue===addonNotice.venue&&stop.qty>=addonNotice.total)?addonNotice.text:
+                  routeError?"Doobjednávka je uložená. Obnov rozvoz, aby sa zobrazila.":"Doobjednávka je uložená. Obnovujem trasu…"}
+              </p>}
               {online&&closed&&date===day()&&<AddonForm key={date} date={date} onAdded={result=>{
-                setAddonNotice({date,text:`${result.venue}: pridaných +${result.added} ks${result.addedFree?` (z toho ${result.addedFree} grátis)`:""}. Celkom ${result.total} ks.`});
+                setAddonNotice({date,venue:result.venue,total:result.total,text:`${result.venue}: pridaných +${result.added} ks${result.addedFree?` (z toho ${result.addedFree} grátis)`:""}. Celkom ${result.total} ks.`});
                 setRefresh(n=>n+1);
               }} />}
               {closed&&date===day()&&progress===null&&<p className="text-sm">Stav odoslania sa nepodarilo načítať. Pri zastávke ho môžeš overiť.</p>}
               <StopList key={user.name+"|"+date} stops={stops} progress={progress} controls={s=>closed&&date===day()?<RouteSignature
                 key={user.name+"|"+date+"|"+s.venue} stop={{date,venue:s.venue,ordered:s.qty,plannedFree:s.extraFree??0}} initial={progress?.[s.venue]}
                 localKey={signatureKey(user.name,date,s.venue)} online={online}
-                onState={state=>{if(state!=="ready")setProgress(previous=>previous?{...previous,[s.venue]:state}:null);}} />:null} />
+                onState={state=>{if(state!=="ready")setRoute(previous=>previous?.date===date?
+                  {...previous,progress:{...previous.progress,[s.venue]:state}}:previous);}} />:null} />
               {closed&&date===day()&&stops.length>0&&<FinishCheck key={user.name+"|"+date} date={date} account={user.name}
                 stops={stops} progress={progress} online={online} />}
             </>}
