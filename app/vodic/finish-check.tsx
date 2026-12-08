@@ -42,11 +42,11 @@ export function FinishCheck({date,account,stops,progress,online,demo=false}:Prop
     setDrafts(verified);
     return verified;
   },[keyFor]);
-  const load=useCallback(async()=>{
+  const load=useCallback(async(reveal=true)=>{
     if(lock.current)return;
     const connected=online&&navigator.onLine;
-    lock.current=true;setOpen(true);setBusy(true);setError("");setUndelivered([]);setDrafts(null);
-    if(allSent&&connected)attempted.current=routeKey;
+    lock.current=true;if(reveal)setOpen(true);setBusy(true);setError("");setUndelivered([]);setDrafts(null);
+    if(connected)attempted.current=routeKey;
     let snapshot:Snapshot|null=null;
     try{
       if(demo)snapshot={rows:fallback,revision:"test",completed:null,changed:false};
@@ -60,7 +60,7 @@ export function FinishCheck({date,account,stops,progress,online,demo=false}:Prop
     try{await flags(snapshot?.rows??fallback);}
     catch{setDrafts(null);}
     finally{lock.current=false;setBusy(false);}
-  },[online,allSent,routeKey,demo,fallback,date,flags]);
+  },[online,routeKey,demo,fallback,date,flags]);
   useEffect(()=>{
     // Only the transition while looking at the same route moves the screen.
     // Initial restore must not jump to a completed ride or steal keyboard focus.
@@ -70,12 +70,12 @@ export function FinishCheck({date,account,stops,progress,online,demo=false}:Prop
     previousList.current={scope,allSent};
   },[allSent,scope,routeKey]);
   useEffect(()=>{
-    // Reconnect may retry only after a failed automatic inspection. Never write
-    // a completion or poll the endpoint just because route progress changed.
+    // A saved closure can include explicitly undelivered stops, even when
+    // some delivery notes still look missing. Restore it without opening the form.
     if(online&&!previouslyOnline.current&&failed.current===routeKey)attempted.current=null;
     previouslyOnline.current=online;
-    if(allSent&&online&&!busy&&navigator.onLine&&attempted.current!==routeKey)void load();
-  },[allSent,online,busy,routeKey,load]);
+    if((!demo||allSent)&&online&&!busy&&navigator.onLine&&attempted.current!==routeKey)void load(false);
+  },[demo,allSent,online,busy,routeKey,load]);
   const sent=rows.filter(r=>r.state==="sent").length;
   const pending=rows.some(r=>r.state==="sending"||r.state==="review");
   const missing=rows.filter(r=>r.state==="missing");
@@ -104,7 +104,12 @@ export function FinishCheck({date,account,stops,progress,online,demo=false}:Prop
       setResult(null);setUndelivered([]);
     }finally{lock.current=false;setBusy(false);}
   }
-  if(!open&&!allSent)return <button type="button" className={primary} onClick={()=>void load()}>{demo?"Skúsiť ukončenie jazdy":"Ukončiť jazdu"}</button>;
+  if(!open&&!allSent&&!done){
+    if(!demo&&online&&!saved&&!error)return <p role="status" className="text-sm">Overujem stav jazdy…</p>;
+    if(error)return <div className="space-y-2"><p role="alert" className="text-sm text-red-700">{error}</p>
+      <button type="button" className={secondary} onClick={()=>void load(false)}>Obnoviť kontrolu</button></div>;
+    return <button type="button" className={primary} onClick={()=>void load()}>{demo?"Skúsiť ukončenie jazdy":"Ukončiť jazdu"}</button>;
+  }
   return <section ref={card} aria-labelledby={heading} className={"scroll-mt-4 space-y-3 rounded-xl border p-3 sm:p-4 "+(compact?"border-[#a7c7ae] bg-[#edf5ed]":"border-[#d7e4dc] bg-white")}>
     <h3 id={heading} className="text-lg font-bold">{done?"Jazda ukončená":compact?"Ukončenie jazdy":"Kontrola pred ukončením jazdy"}</h3>
     {demo&&<p className="text-sm font-semibold">Skúška. Ukončenie nič nezapisuje do skutočného rozvozu.</p>}
@@ -142,7 +147,7 @@ export function FinishCheck({date,account,stops,progress,online,demo=false}:Prop
     {!done&&<p className="text-sm">Ukončenie jazdy neposiela žiadny e-mail.</p>}
     {!done&&missing.length>0&&drafts===null&&!busy&&<p className="text-sm">Podpisy v tomto telefóne sa nepodarilo overiť. Pred ukončením skús obnoviť kontrolu.</p>}
     {!done&&<SlideAction label="Ukončiť jazdu" disabled={!ready} busy={busy} onConfirm={finish}/>}
-    {(!compact||!saved||error)&&<div className="flex flex-wrap gap-2">
+    {!done&&(!compact||!saved||error)&&<div className="flex flex-wrap gap-2">
       <button type="button" className={secondary} disabled={busy} onClick={()=>void load()}>Obnoviť kontrolu</button>
       {!allSent&&<button type="button" className={secondary} disabled={busy} onClick={()=>setOpen(false)}>Zavrieť prehľad</button>}
     </div>}
