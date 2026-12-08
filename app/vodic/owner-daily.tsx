@@ -2,8 +2,10 @@
 import {useEffect,useState} from "react";
 type Sale={number:string;paid:number;free:number;unit:number|null;grossCents:number};
 type Row={venue:string;ordered:number|null;added:number;addedFree:number;latest:"ready"|"sending"|"sent"|"review";sales:Sale[];unknown:boolean;overlap:boolean};
+type Reconciliation={short:number;extra:number;matched:number;pending:number;review:number;
+  differences:{venue:string;planned:number;delivered:number;free:number;delta:number}[]};
 type Report={date:string;closed:boolean|null;count:number|null;ordered:number|null;added:number;paid:number;free:number;
-  grossCents:number;verifiedNotes:number;followUp:number;open:number;incomplete:number;historyBounded:boolean;rows:Row[]};
+  grossCents:number;verifiedNotes:number;followUp:number;open:number;incomplete:number;historyBounded:boolean;rows:Row[];reconciliation?:Reconciliation|null};
 const cls="rounded-xl border border-[#d7e4dc] bg-white p-3";
 const n=new Intl.NumberFormat("sk-SK");
 const money=new Intl.NumberFormat("sk-SK",{style:"currency",currency:"EUR"});
@@ -53,6 +55,24 @@ export function OwnerDaily({today,online}:{today:string;online:boolean}){
         <Metric title="Hodnota predaja s DPH" value={known(money.format(active.grossCents/100))} hint="Podľa dokladov, nie prijaté platby"/>
         <Metric title="Započítané doklady" value={n.format(active.verifiedNotes)} hint={active.open+" nevybavených · "+active.followUp+" na overenie"}/>
       </dl>
+      {active.reconciliation&&<section aria-labelledby="owner-reconcile" className={cls+" space-y-3"}>
+        <h3 id="owner-reconcile" className="font-bold">Rozdiely po rozvoze</h3>
+        <p className="text-sm">Objednané vrátane doobjednávok porovnávam s dodanými kusmi podľa potvrdených dokladov. Grátis sa ráta medzi dodané.</p>
+        <div className="flex flex-wrap gap-2 text-sm font-bold">
+          <span className="rounded-full bg-[#fff1dc] px-3 py-1 text-[#75370f]">Menej: {pieces(active.reconciliation.short)}</span>
+          <span className="rounded-full bg-[#e8f1e9] px-3 py-1">Navyše: {pieces(active.reconciliation.extra)}</span>
+        </div>
+        {!!active.reconciliation.differences.length&&<ul className="space-y-2 border-t border-[#d7e4dc] pt-2">
+          {active.reconciliation.differences.map(r=><li key={r.venue} className="flex flex-wrap justify-between gap-x-3 gap-y-1 text-sm">
+            <div><p className="font-bold">{r.venue}</p>
+              <p>Objednané {pieces(r.planned)} · Dodané {pieces(r.delivered)}{r.free>0?" (z toho "+pieces(r.free)+" grátis)":""}</p>
+            </div>
+            <p className="font-bold tabular-nums">{r.delta>0?"+":"−"}{pieces(Math.abs(r.delta))}</p>
+          </li>)}
+        </ul>}
+        {!active.reconciliation.differences.length&&<p className="text-sm">{active.reconciliation.matched>0?"V porovnaných zastávkach zatiaľ nie je rozdiel.":"Zatiaľ nie sú potvrdené doklady na porovnanie."}</p>}
+        <p className="text-xs text-[#415b4d]">{active.reconciliation.matched} bez rozdielu · {active.reconciliation.pending} čaká na potvrdenie · {active.reconciliation.review} na overenie</p>
+      </section>}
       {partial&&<p role="status" className={cls+" text-sm"}>Niektoré staršie alebo nejednoznačné doklady sa nedajú bezpečne započítať. Sumy a kusy zahŕňajú len dohľadateľné údaje.</p>}
       <div className="space-y-2"><h3 className="font-bold">Podľa prevádzky</h3>
       {!active.rows.length&&<p className={cls}>Na tento deň tu nie sú objednávky ani doklady.</p>}

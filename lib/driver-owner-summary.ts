@@ -24,6 +24,28 @@ async function archive(){
 type Sale={number:string;paid:number;free:number;unit:number|null;grossCents:number};
 type Row={venue:string;ordered:number|null;added:number;addedFree:number;latest:"ready"|"sending"|"sent"|"review";sales:Sale[];unknown:boolean;overlap:boolean};
 
+function reconcile(rows:Row[],canCompare:boolean){
+  if(!canCompare)return null;
+  let short=0,extra=0,matched=0,pending=0,review=0;
+  const differences:{venue:string;planned:number;delivered:number;free:number;delta:number}[]=[];
+  for(const row of rows){
+    if(row.ordered===null)continue;
+    const planned=row.ordered+row.added;
+    if(!planned&&row.latest!=="sent"&&!row.sales.length)continue;
+    if(row.unknown||row.overlap||row.latest==="review"){review++;continue;}
+    if(row.latest!=="sent"||!row.sales.length){pending++;continue;}
+    const delivered=row.sales.reduce((sum,sale)=>sum+sale.paid+sale.free,0);
+    const free=row.sales.reduce((sum,sale)=>sum+sale.free,0);
+    const delta=delivered-planned;
+    if(delta===0){matched++;continue;}
+    if(delta<0)short-=delta;
+    else extra+=delta;
+    differences.push({venue:row.venue,planned,delivered,free,delta});
+  }
+  differences.sort((a,b)=>Math.abs(b.delta)-Math.abs(a.delta)||a.venue.localeCompare(b.venue,"sk"));
+  return {short,extra,matched,pending,review,differences};
+}
+
 export async function ownerDailySummary(date:string){
   const [base,records,history]=await Promise.all([
     date===driverToday()?fetchDriverRoute(date).catch(()=>null):Promise.resolve(null),
@@ -75,5 +97,6 @@ export async function ownerDailySummary(date:string){
     open:lines.filter(v=>(v.ordered??0)+v.added>0&&v.latest==="ready").length,
     incomplete:invalid+unassigned+lines.filter(v=>v.unknown||v.overlap).length,
     historyBounded:history.bounded&&date!==driverToday(),rows:lines,
+    reconciliation:reconcile(lines,base?.closed===true),
   };
 }
