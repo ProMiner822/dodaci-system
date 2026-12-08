@@ -6,7 +6,7 @@ import {purgeOfflineDrafts,signatureKey} from "./offline-drafts";
 import { RouteOverview } from "./route-overview";
 import { RouteSignature } from "./test-signature";
 type Session={name:string;role:"owner"|"driver"};
-type Stop={venue:string;address:string;qty:number;extraQty?:number};
+type Stop={venue:string;address:string;qty:number;extraQty?:number;extraFree?:number};
 type Progress=Record<string,"sending"|"sent"|"review">;
 const box="rounded-2xl border border-[#d7e4dc] bg-white p-5";
 const field="w-full rounded-lg border border-[#adc3b6] bg-white px-3 py-2 text-[#172b25]";
@@ -28,6 +28,7 @@ function StopList({stops,test=false,controls}:{stops:Stop[];test?:boolean;contro
       </div>
       {s.address&&<p>{s.address}</p>}<p>{qtyText(s.qty)}</p>
       {!!s.extraQty&&<p className="text-sm font-semibold">Doobjednané: +{s.extraQty} ks <span className="font-normal">· Pôvodne {s.qty-s.extraQty} ks</span></p>}
+      {!!s.extraFree&&<p className="text-sm">Z toho grátis: {s.extraFree} ks</p>}
       {controls?.(s)}
     </li>)}</ol>
   </>;
@@ -118,12 +119,12 @@ export default function DriverPortal(){
                 orderCount={orders} />
               {addonNotice?.date===date&&<p role="status" className="rounded-lg bg-[#edf5ed] p-3 text-sm font-semibold">{addonNotice.text}</p>}
               {online&&closed&&date===day()&&<AddonForm key={date} date={date} onAdded={result=>{
-                setAddonNotice({date,text:`${result.venue}: pridaných +${result.added} ks. Celkom ${result.total} ks.`});
+                setAddonNotice({date,text:`${result.venue}: pridaných +${result.added} ks${result.addedFree?` (z toho ${result.addedFree} grátis)`:""}. Celkom ${result.total} ks.`});
                 setRefresh(n=>n+1);
               }} />}
               {closed&&date===day()&&progress===null&&<p className="text-sm">Stav odoslania sa nepodarilo načítať. Pri zastávke ho môžeš overiť.</p>}
               <StopList stops={stops} controls={s=>closed&&date===day()?<RouteSignature
-                key={user.name+"|"+date+"|"+s.venue} stop={{date,venue:s.venue,ordered:s.qty}} initial={progress?.[s.venue]}
+                key={user.name+"|"+date+"|"+s.venue} stop={{date,venue:s.venue,ordered:s.qty,plannedFree:s.extraFree??0}} initial={progress?.[s.venue]}
                 localKey={signatureKey(user.name,date,s.venue)} online={online}
                 onState={state=>{if(state!=="ready")setProgress(previous=>previous?{...previous,[s.venue]:state}:null);}} />:null} />
               {closed&&date===day()&&stops.length>0&&<FinishCheck key={user.name+"|"+date} date={date} account={user.name}

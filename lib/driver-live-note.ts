@@ -9,7 +9,7 @@ import { formatDateSK, formatEUR } from "./formatting";
 import { generateDeliveryPDF, type PDFData } from "./pdf";
 import { getCompanies } from "./storage";
 
-import { DriverRouteError as LiveNoteError, extraQty, legacyReceipts, normalizeVenue as normalize, readRouteRecord,
+import { DriverRouteError as LiveNoteError, extraQty, extraFree, legacyReceipts, normalizeVenue as normalize, readRouteRecord,
   receiptPath, routeState, venueKey as key, writeRouteRecord, type RouteRecord } from "./driver-route-records";
 export { DriverRouteError as LiveNoteError } from "./driver-route-records";
 
@@ -28,7 +28,7 @@ async function activeStop(selection:Selection){
   const base=hits.length===1&&hits[0].venue===selection.venue?hits[0]:null;
   if((hits.length&&!base)||(!base&&(!extra||record?.venue!==selection.venue)))
     throw new LiveNoteError("Táto prevádzka nie je jednoznačne v dnešnom rozvoze.",404);
-  return {stop:{venue:selection.venue,qty:(base?.qty??0)+extra},snapshot};
+  return {stop:{venue:selection.venue,qty:(base?.qty??0)+extra,plannedFree:extraFree(record)},snapshot};
 }
 function smtpUser(){
   const p=email.safeParse(process.env.GMAIL_USER?.trim().toLowerCase());
@@ -52,7 +52,7 @@ export async function liveDetails(selection:Selection){
   if(state!=="ready")return {state};
   await eligibleCompany(stop.venue,selection.date);
   smtpUser();
-  return {state,ordered:stop.qty,allowFree:driverAllowsFree(stop.venue)};
+  return {state,ordered:stop.qty,plannedFree:stop.plannedFree,allowFree:driverAllowsFree(stop.venue)};
 }
 export async function signedLivePdf(selection:Selection){
   const {stop,snapshot}=await activeStop(selection);

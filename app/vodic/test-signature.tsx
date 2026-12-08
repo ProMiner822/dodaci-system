@@ -8,7 +8,7 @@ type State="ready"|"sending"|"sent"|"review";
 const path="/api/vodic-doklad";
 const primary="rounded-lg bg-[#153b2c] px-4 py-2 font-semibold text-white disabled:opacity-50";
 const secondary="rounded-lg border border-[#adc3b6] px-3 py-2 text-sm font-semibold disabled:opacity-50";
-type Stop={date:string;venue:string;ordered:number};
+type Stop={date:string;venue:string;ordered:number;plannedFree?:number};
 type Props={onState:(status:State)=>void;stop?:Stop;initial?:State;localKey?:string;online?:boolean};
 const point=(c:HTMLCanvasElement,x:number,y:number)=>{
   const r=c.getBoundingClientRect();
@@ -17,7 +17,7 @@ const point=(c:HTMLCanvasElement,x:number,y:number)=>{
 export function RouteSignature({onState,stop,initial,localKey,online=true}:Props){
   const [signing,setSigning]=useState(false),[ink,setInk]=useState(false),[drawing,setDrawing]=useState(false);
   const [draft,setDraft]=useState<Draft|null>(null),[status,setStatus]=useState<State|null>(initial??null);
-  const [delivered,setDelivered]=useState(String(stop?.ordered??0)),[free,setFree]=useState("0");
+  const [delivered,setDelivered]=useState(String(stop?.ordered??0)),[free,setFree]=useState(String(stop?.plannedFree??0));
   const [allowFree,setAllowFree]=useState(()=>!!stop&&driverAllowsFree(stop.venue)),[proof,setProof]=useState("");
   const [local,setLocal]=useState<"saved"|"saving"|"error"|null>(null);
   const [checkFirst,setCheckFirst]=useState(false);
@@ -55,7 +55,9 @@ export function RouteSignature({onState,stop,initial,localKey,online=true}:Props
       if(!stop)setDraft(p.draft);
       else if(p.state==="ready"){
         setAllowFree(p.allowFree===true);setSeenOrdered(p.ordered);
-        if(open&&status===null&&!touched.current)setDelivered(v=>v===String(stop.ordered)?String(p.ordered):v);
+        if(open&&!touched.current){
+          setDelivered(String(p.ordered));setFree(String(p.allowFree?p.plannedFree??0:0));
+        }
       }
       return p.state as State;
     }catch(e){setError(e instanceof Error?e.message:"Stav sa nepodarilo načítať.");return null;}
@@ -100,6 +102,11 @@ export function RouteSignature({onState,stop,initial,localKey,online=true}:Props
     // The parent mounts a distinct component for each account and route stop.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[localKey,initial]);
+  useEffect(()=>{
+    if(!stop||touched.current)return;
+    setSeenOrdered(stop.ordered);setDelivered(String(stop.ordered));
+    setFree(String(stop.plannedFree??0));
+  },[stop?.ordered,stop?.plannedFree]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(()=>{
     if(!preview)return;
     return ()=>URL.revokeObjectURL(preview);

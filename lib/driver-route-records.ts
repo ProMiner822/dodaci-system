@@ -11,7 +11,7 @@ export const receiptPath=(date:string,venue:string)=>root(date,venue)+".pdf";
 const recordPath=(date:string,venue:string)=>root(date,venue)+".json";
 export const maxAddition=2000;
 export const maxRouteStopQty=100000;
-const addition=z.object({id:z.uuid(),qty:z.number().int().min(1).max(maxAddition),at:z.number(),by:z.string().min(1).max(30)});
+const addition=z.object({id:z.uuid(),qty:z.number().int().min(1).max(maxAddition),free:z.number().int().min(0).max(maxAddition).optional(),at:z.number(),by:z.string().min(1).max(30)}).refine(a=>(a.free??0)<=a.qty);
 const schema=z.object({
   state:z.enum(["ready","sending","sent","review"]),created:z.number(),messageId:z.string().optional(),
   venue:z.string().min(1).max(100).optional(),address:z.string().max(180).optional(),additions:z.array(addition).max(100).optional(),
@@ -24,6 +24,8 @@ export class DriverRouteError extends Error{
 }
 export const routeState=(value?:RouteRecord)=>!value?"ready":value.state==="sending"&&Date.now()-value.created>240000?"review":value.state;
 export const extraQty=(value?:RouteRecord)=>value?.additions?.reduce((total,entry)=>total+entry.qty,0)??0;
+
+export const extraFree=(value?:RouteRecord)=>value?.additions?.reduce((total,entry)=>total+(entry.free??0),0)??0;
 
 async function read(path:string){
   const r=await readPortalJson<unknown>(path);

@@ -105,7 +105,7 @@ export async function POST(r:NextRequest) {
     if(!session)return deny();
     if(b.action==="add-on"){
       if(new URL(r.url).origin!=="https://www.tropikavokado.sk")return deny();
-      return reply(await appendAddon({date:b.date,venue:b.venue,qty:b.qty,requestId:b.requestId},session.name));
+      return reply(await appendAddon({date:b.date,venue:b.venue,qty:b.qty,free:b.free,requestId:b.requestId},session.name));
     }
     if(b.action==="finish"){
       if(new URL(r.url).origin!=="https://www.tropikavokado.sk")return deny();

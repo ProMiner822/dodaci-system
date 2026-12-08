@@ -1,14 +1,15 @@
 import { BlobPreconditionFailedError } from "@vercel/blob";
 import { z } from "zod";
 import { driverToday, fetchDriverRoute } from "./driver-route";
+import { driverAllowsFree } from "./driver-quantities";
 import { getCompanies } from "./storage";
 import type { Company } from "./types";
-import { DriverRouteError, extraQty, legacyReceipts, maxAddition, maxRouteStopQty, normalizeVenue,
+import { DriverRouteError, extraQty, extraFree, legacyReceipts, maxAddition, maxRouteStopQty, normalizeVenue,
   readRouteRecord, routeRecords, routeState, venueKey, writeRouteRecord, type RouteProgress } from "./driver-route-records";
 
 export const addonFields={
   date:z.string().regex(/^20\d\d-\d\d-\d\d$/), venue:z.string().trim().min(1).max(100),
-  qty:z.number().int().min(1).max(maxAddition), requestId:z.uuid(),
+  qty:z.number().int().min(1).max(maxAddition), requestId:z.uuid(), free:z.number().int().min(0).max(maxAddition).optional(),
 };
 const addSchema=z.object(addonFields);
 function roster(companies:Company[]){
@@ -27,7 +28,7 @@ function validAddress(c:Company|null|undefined): c is Company{
 
 type Plan=Awaited<ReturnType<typeof fetchDriverRoute>>;
 export async function routeWithAddons(plan:Plan){
-  type Stop=Plan["stops"][number]&{extraQty?:number};
+  type Stop=Plan["stops"][number]&{extraQty?:number;extraFree?:number};
   const progress:Record<string,RouteProgress>=Object.create(null);
   if(!plan.closed||plan.date!==driverToday())return {...plan,progress};
   const records=await routeRecords(plan.date);
@@ -37,12 +38,12 @@ export async function routeWithAddons(plan:Plan){
     const k=venueKey(stop.venue), record=records.get(k);
     if(entries.has(k))throw Error("Ambiguous route");
     const extra=extraQty(record);
-    entries.set(k,{...stop,qty:stop.qty+extra,extraQty:extra});
+    entries.set(k,{...stop,qty:stop.qty+extra,extraQty:extra,extraFree:extraFree(record)});
   }
   for(const [k,record] of records){
     additionsCount+=record.additions?.length??0;
     if(!entries.has(k)&&record.venue&&extraQty(record)>0)
-      entries.set(k,{venue:record.venue,address:record.address??"",qty:extraQty(record),extraQty:extraQty(record)});
+      entries.set(k,{venue:record.venue,address:record.address??"",qty:extraQty(record),extraQty:extraQty(record),extraFree:extraFree(record)});
     const stop=entries.get(k),state=routeState(record);
     if(stop&&state!=="ready")progress[stop.venue]=state;
   }
@@ -63,7 +64,7 @@ export async function addonChoices(date:string){
   return venues.sort((a,b)=>a.localeCompare(b,"sk"));
 }
 export async function appendAddon(raw:z.infer<typeof addSchema>,actor:string){
-  const {date,venue,qty,requestId}=addSchema.parse(raw);
+  const {date,venue,qty,requestId,free=0}=addSchema.parse(raw);
   if(date!==driverToday())throw new DriverRouteError(dayHint);
   const [plan,companies,manual]=await Promise.all([fetchDriverRoute(date),getCompanies(),legacyReceipts(date)]);
   if(!plan.closed)throw new DriverRouteError(dayHint);
@@ -72,12 +73,14 @@ export async function appendAddon(raw:z.infer<typeof addSchema>,actor:string){
   const stops=plan.stops.filter(s=>normalizeVenue(s.venue)===k);
   if(stops.length>1)throw new DriverRouteError("Prevádzka je v rozvoze nejednoznačná. Ozvi sa správcovi.");
   const stop=stops[0],name=stop?.venue??company.name.trim(),base=stop?.qty??0;
+  if(free>qty||(free>0&&!driverAllowsFree(name)))
+    throw new DriverRouteError("Grátis môže byť len časť pridaných kusov a iba pre povolenú prevádzku.",400);
   for(let i=0;i<5;i++){
     const snapshot=await readRouteRecord(date,name), record=snapshot?.value;
     const prior=record?.additions?.find(a=>a.id===requestId);
     if(prior){
-      if(prior.qty!==qty||prior.by!==actor)throw new DriverRouteError("Táto doobjednávka už bola spracovaná s inými údajmi.");
-      return {venue:name,added:qty,total:base+extraQty(record)};
+      if(prior.qty!==qty||(prior.free??0)!==free||prior.by!==actor)throw new DriverRouteError("Táto doobjednávka už bola spracovaná s inými údajmi.");
+      return {venue:name,added:qty,addedFree:free,total:base+extraQty(record)};
     }
     if(manual.has(k)||routeState(record)!=="ready")
       throw new DriverRouteError("Pri tejto zastávke sa už dodací list odosiela alebo je vybavený. Počet sa nezmenil.");
@@ -87,9 +90,9 @@ export async function appendAddon(raw:z.infer<typeof addSchema>,actor:string){
     try{
       await writeRouteRecord(date,name,{
         state:"ready",created:record?.created??now,venue:name,address:company.address.trim().slice(0,180),
-        additions:[...(record?.additions??[]),{id:requestId,qty,at:now,by:actor}],
+        additions:[...(record?.additions??[]),{id:requestId,qty,free,at:now,by:actor}],
       },snapshot?.etag);
-      return {venue:name,added:qty,total:base+extraQty(record)+qty};
+      return {venue:name,added:qty,addedFree:free,total:base+extraQty(record)+qty};
     }catch(e){if(!(e instanceof BlobPreconditionFailedError))throw e;}
   }
   throw new DriverRouteError("Rozvoz sa práve zmenil. Skús uložiť tú istú doobjednávku ešte raz.");
