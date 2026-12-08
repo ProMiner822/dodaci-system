@@ -10,11 +10,13 @@ import { OwnerMissing } from "./owner-missing";
 import { OwnerDaily } from "./owner-daily";
 import { RouteOverview } from "./route-overview";
 import { RouteSignature } from "./test-signature";
+import { SlideAction } from "./slide-action";
 type Session={name:string;role:"owner"|"driver"};
 type Stop={venue:string;address:string;qty:number;extraQty?:number;extraFree?:number};
 type Progress=Record<string,"sending"|"sent"|"review">;
-type RouteSnapshot={date:string;stops:Stop[];closed:boolean;progress:Progress|null;orders:number|undefined};
+type RouteSnapshot={date:string;stops:Stop[];closed:boolean;progress:Progress|null;orders:number|undefined;rideStartedAt?:number|null};
 const emptyStops:Stop[]=[];
+const rideTime=new Intl.DateTimeFormat("sk-SK",{timeZone:"Europe/Bratislava",hour:"2-digit",minute:"2-digit"});
 
 const box="rounded-2xl border border-[#d7e4dc] bg-white p-5";
 const field="w-full rounded-lg border border-[#adc3b6] bg-white px-3 py-2 text-[#172b25]";
@@ -137,11 +139,16 @@ export default function DriverPortal(){
   const [user,setUser]=useState<Session|null>(null),[checking,setChecking]=useState(true),[name,setName]=useState(""),[password,setPassword]=useState("");
   const [online,setOnline]=useState(true);
   const [menu,setMenu]=useState(false),[overview,setOverview]=useState<"daily"|"period"|"billing"|"stock"|"missing"|null>(null);
-  const [demo,setDemo]=useState(false),[testSent,setTestSent]=useState(false);
+  const [demo,setDemo]=useState(false),[testSent,setTestSent]=useState(false),[testStarted,setTestStarted]=useState(false);
   const [setup,setSetup]=useState(""),[date,setDate]=useState(()=>day()),[refresh,setRefresh]=useState(0);
   const [route,setRoute]=useState<RouteSnapshot|null>(null);
   const {stops,closed,progress,orders}=route??{stops:emptyStops,closed:false,progress:null,orders:undefined};
   const loaded=route?.date;
+  const startRequired=!!route&&route.date===date&&date===day()&&route.closed&&stops.length>0&&route.rideStartedAt===null&&online;
+  const [starting,setStarting]=useState(false);
+  const [startError,setStartError]=useState("");
+  const startLock=useRef(false);
+
   const [addonNotice,setAddonNotice]=useState<{date:string;text:string;venue:string;total:number}|null>(null);
   const [routeError,setRouteError]=useState(""),[error,setError]=useState(""),[note,setNote]=useState(""),[busy,setBusy]=useState(false);
   const [current,setCurrent]=useState(""),[next,setNext]=useState("");
@@ -176,11 +183,27 @@ export default function DriverPortal(){
           for(const [venue,state] of Object.entries(previous.progress))
             if(state==="sent"&&p.stops.some((stop:Stop)=>stop.venue===venue))progress[venue]="sent";
         }
-        return {date,stops:p.stops,closed:p.closed,progress,orders:typeof p.orderCount==="number"?p.orderCount:undefined};
+        const serverStart=typeof p.rideStartedAt==="number"&&Number.isFinite(p.rideStartedAt)&&p.rideStartedAt>0
+          ?p.rideStartedAt:p.rideStartedAt===null?null:undefined;
+        const rideStartedAt=previous?.date===date&&typeof previous.rideStartedAt==="number"
+          ?previous.rideStartedAt:serverStart;
+        return {date,stops:p.stops,closed:p.closed,progress,rideStartedAt,
+          orders:typeof p.orderCount==="number"?p.orderCount:undefined};
       });
     }).catch(e=>{if(!c.signal.aborted)setRouteError(e.message);});
     return ()=>c.abort();
   },[user,date,refresh,demo]);
+  async function start(){
+    if(!startRequired||!navigator.onLine||startLock.current)return;
+    startLock.current=true;setStarting(true);setStartError("");
+    try{
+      const data=await api("/api/vodic",{action:"start",date});
+      if(typeof data.startedAt!=="number"||!Number.isFinite(data.startedAt)||data.startedAt<=0)
+        throw Error("Začiatok jazdy sa nepodarilo overiť.");
+      setRoute(previous=>previous?.date===date?{...previous,rideStartedAt:data.startedAt}:previous);
+    }catch(e){setStartError(e instanceof Error?e.message:"Jazdu sa nepodarilo začať.");}
+    finally{startLock.current=false;setStarting(false);}
+  }
   async function run(work:()=>Promise<void>){
     setBusy(true);setError("");setNote("");
     try{await work();}catch(e){setError(e instanceof Error?e.message:"Niečo sa nepodarilo.");}finally{setBusy(false);}
@@ -229,13 +252,19 @@ export default function DriverPortal(){
         </>}
         <div hidden={!!overview&&user.role==="owner"&&!demo} className="space-y-4">
         <section className={box+" space-y-4"}>
-          <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-xl font-bold">{demo?"Dnešný skúšobný rozvoz":date===day()?"Dnešný rozvoz":"Rozvoz na vybraný deň"}</h2><button disabled={busy} className="underline" onClick={()=>void run(async()=>{await api("/api/vodic",{action:"logout"});await purgeOfflineDrafts(user.name).catch(()=>{});setUser(null);setOverview(null);setMenu(false);setAddonNotice(null);setRoute(null);setTestSent(false);})}>Odhlásiť sa</button></div>
+          <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-xl font-bold">{demo?"Dnešný skúšobný rozvoz":date===day()?"Dnešný rozvoz":"Rozvoz na vybraný deň"}</h2><button disabled={busy} className="underline" onClick={()=>void run(async()=>{await api("/api/vodic",{action:"logout"});await purgeOfflineDrafts(user.name).catch(()=>{});setUser(null);setOverview(null);setMenu(false);setAddonNotice(null);setRoute(null);setTestStarted(false);setTestSent(false);setStartError("");})}>Odhlásiť sa</button></div>
           {demo?<div className="space-y-4">
             <RouteOverview venues={[testStop.venue]} done={testSent?1:0} orderCount={1} />
             <p className="rounded-lg border border-[#d1dca2] bg-[#f3f8dc] p-3 text-sm">Skúška na dnes ({new Intl.DateTimeFormat("sk-SK").format(new Date(day()+"T12:00:00Z"))}). Táto zastávka sa nepočíta do skutočných objednávok.</p>
+            {!testStarted?<section className="space-y-2 rounded-xl border border-[#64865e] bg-[#edf6e8] p-4">
+              <h3 className="text-xl font-bold">Pripravené na jazdu</h3>
+              <p className="text-sm">1 skúšobná zastávka · {qtyText(testStop.qty)}</p>
+              <SlideAction label="Začať jazdu" onConfirm={()=>setTestStarted(true)} />
+            </section>:<>
             <StopList key={"test|"+user.name} stops={[testStop]} test progress={testSent?{[testStop.venue]:"sent"}:{}} controls={()=>user.role==="owner"?<RouteSignature key={user.name+"|"+day()+"|test"} localKey={signatureKey(user.name,day(),"cubicon-trial")}
               online={online} onState={s=>{if(s==="sent")setTestSent(true);}} />:null} />
             <FinishCheck date={day()} account={user.name} stops={[testStop]} progress={testSent?{[testStop.venue]:"sent"}:{}} online={online} demo />
+            </>}
             <a href="/vodic" className="inline-block text-sm font-semibold underline">Prejsť na skutočný rozvoz</a>
           </div>:<>
             <label className="block">Deň rozvozu<input className={field} type="date" disabled={busy||!online} min={day()} max={day(14)} value={date} onChange={e=>{if(e.target.value)setDate(e.target.value);}} /></label>
@@ -252,11 +281,24 @@ export default function DriverPortal(){
                 remaining={progress?stops.filter(s=>progress[s.venue]!=="sent").map(s=>s.venue):undefined}
                 orderCount={orders} />
               {closed&&date===day()&&progress===null&&<p className="text-sm">Stav odoslania sa nepodarilo načítať. Pri zastávke ho môžeš overiť.</p>}
+              {startRequired?<section aria-labelledby="ride-start" className="space-y-3 rounded-2xl border-2 border-[#64865e] bg-[#edf6e8] p-4">
+                <h3 id="ride-start" className="text-xl font-extrabold text-[#183b2c]">Pripravené na jazdu</h3>
+                <p className="text-sm font-semibold">Celá trasa: {qtyText(stops.reduce((sum,stop)=>sum+stop.qty,0))}</p>
+                <SlideAction label="Začať jazdu" onConfirm={start} busy={starting} disabled={!online} />
+                {startError&&<p role="alert" className="text-sm text-red-800">{startError}</p>}
+              </section>:<>
+              {closed&&date===day()&&typeof route?.rideStartedAt==="number"&&
+                <p className="text-sm font-semibold text-[#415b4d]">Jazda začala o {rideTime.format(route.rideStartedAt)}.</p>}
+              {closed&&date===day()&&!!stops.length&&route?.rideStartedAt===undefined&&
+                <p className="text-sm text-[#415b4d]">Začiatok jazdy sa nepodarilo overiť. Trasu môžeš naďalej používať.</p>}
               <StopList key={user.name+"|"+date} stops={stops} progress={progress} controls={s=>closed&&date===day()?<RouteSignature
                 key={user.name+"|"+date+"|"+s.venue} stop={{date,venue:s.venue,ordered:s.qty,plannedFree:s.extraFree??0}} initial={progress?.[s.venue]}
                 localKey={signatureKey(user.name,date,s.venue)} online={online}
                 onState={state=>{if(state!=="ready")setRoute(previous=>previous?.date===date?
                   {...previous,progress:{...previous.progress,[s.venue]:state}}:previous);}} />:null} />
+              {closed&&date===day()&&stops.length>0&&<FinishCheck key={user.name+"|"+date} date={date} account={user.name}
+                stops={stops} progress={progress} online={online} />}
+              </>}
               {addonNotice?.date===date&&<p role="status" className="rounded-lg bg-[#edf5ed] p-3 text-sm font-semibold">
                 {stops.some(stop=>stop.venue===addonNotice.venue&&stop.qty>=addonNotice.total)?addonNotice.text:
                   routeError?"Doobjednávka je uložená. Obnov rozvoz, aby sa zobrazila.":"Doobjednávka je uložená. Obnovujem trasu…"}
@@ -265,8 +307,6 @@ export default function DriverPortal(){
                 setAddonNotice({date,venue:result.venue,total:result.total,text:`${result.venue}: pridaných +${result.added} ks${result.addedFree?` (z toho ${result.addedFree} grátis)`:""}. Celkom ${result.total} ks.`});
                 setRefresh(n=>n+1);
               }} />}
-              {closed&&date===day()&&stops.length>0&&<FinishCheck key={user.name+"|"+date} date={date} account={user.name}
-                stops={stops} progress={progress} online={online} />}
             </>}
           </>}
         </section>

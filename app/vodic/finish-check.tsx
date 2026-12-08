@@ -1,6 +1,7 @@
 "use client";
-import {useId,useRef,useState} from "react";
+import {useCallback,useEffect,useId,useMemo,useRef,useState} from "react";
 import {offlineDraftKeys,signatureKey} from "./offline-drafts";
+import {SlideAction} from "./slide-action";
 
 type State="sent"|"sending"|"review"|"missing";
 type Row={venue:string;qty:number;state:State};
@@ -21,34 +22,71 @@ async function request<T>(url:string,body?:object):Promise<T>{
 }
 
 export function FinishCheck({date,account,stops,progress,online,demo=false}:Props){
-  const [open,setOpen]=useState(false),[busy,setBusy]=useState(false),[saved,setSaved]=useState<Snapshot|null>(null);
+  const [open,setOpen]=useState(false),[busy,setBusy]=useState(false);
+  const [result,setResult]=useState<{key:string;snapshot:Snapshot}|null>(null);
   const [drafts,setDrafts]=useState<Set<string>|null>(null),[undelivered,setUndelivered]=useState<string[]>([]),[error,setError]=useState("");
-  const heading=useId(),lock=useRef(false);
-  const fallback:Row[]=stops.map(s=>({...s,state:progress?.[s.venue]??"missing"}));
+  const heading=useId(),lock=useRef(false),attempted=useRef<string|null>(null),failed=useRef<string|null>(null);
+  const previouslyOnline=useRef(online);
+  const card=useRef<HTMLElement|null>(null),offer=useRef<string|null>(null);
+  const previousList=useRef<{scope:string;allSent:boolean}|null>(null);
+  const fallback:Row[]=useMemo(()=>stops.map(s=>({...s,state:progress?.[s.venue]??"missing"})),[stops,progress]);
+  const scope=JSON.stringify([date,account,demo]);
+  const routeKey=JSON.stringify([scope,fallback.map(r=>[r.venue,r.qty,r.state])]);
+  const allSent=fallback.length>0&&fallback.every(r=>r.state==="sent");
+  const saved=result?.key===routeKey?result.snapshot:null;
   const rows=saved?.rows??fallback;
   const done=saved?.completed;
-  const keyFor=(venue:string)=>signatureKey(account,date,demo?"cubicon-trial":venue);
-  const flags=async(list:Row[])=>{
+  const keyFor=useCallback((venue:string)=>signatureKey(account,date,demo?"cubicon-trial":venue),[account,date,demo]);
+  const flags=useCallback(async(list:Row[])=>{
     const verified=await offlineDraftKeys(list.filter(r=>r.state==="missing").map(r=>keyFor(r.venue)));
     setDrafts(verified);
     return verified;
-  };
-  async function load(){
+  },[keyFor]);
+  const load=useCallback(async()=>{
     if(lock.current)return;
-    lock.current=true;setOpen(true);setBusy(true);setError("");setUndelivered([]);
+    const connected=online&&navigator.onLine;
+    lock.current=true;setOpen(true);setBusy(true);setError("");setUndelivered([]);setDrafts(null);
+    if(allSent&&connected)attempted.current=routeKey;
     let snapshot:Snapshot|null=null;
     try{
       if(demo)snapshot={rows:fallback,revision:"test",completed:null,changed:false};
-      else if(online&&navigator.onLine)snapshot=await request<Snapshot>(path+"?mode=finish&date="+encodeURIComponent(date));
-    }catch(e){setError(e instanceof Error?e.message:"Stav jazdy sa nepodarilo overiť.");}
-    setSaved(snapshot);
+      else if(connected)snapshot=await request<Snapshot>(path+"?mode=finish&date="+encodeURIComponent(date));
+      failed.current=null;
+    }catch(e){
+      failed.current=routeKey;
+      setError(e instanceof Error?e.message:"Stav jazdy sa nepodarilo overiť.");
+    }
+    setResult(snapshot?{key:routeKey,snapshot}:null);
     try{await flags(snapshot?.rows??fallback);}
     catch{setDrafts(null);}
     finally{lock.current=false;setBusy(false);}
-  }
+  },[online,allSent,routeKey,demo,fallback,date,flags]);
+  useEffect(()=>{
+    // Only the transition while looking at the same route moves the screen.
+    // Initial restore must not jump to a completed ride or steal keyboard focus.
+    const previous=previousList.current;
+    if(allSent&&previous?.scope===scope&&!previous.allSent)offer.current=routeKey;
+    if(!allSent)offer.current=null;
+    previousList.current={scope,allSent};
+  },[allSent,scope,routeKey]);
+  useEffect(()=>{
+    // Reconnect may retry only after a failed automatic inspection. Never write
+    // a completion or poll the endpoint just because route progress changed.
+    if(online&&!previouslyOnline.current&&failed.current===routeKey)attempted.current=null;
+    previouslyOnline.current=online;
+    if(allSent&&online&&!busy&&navigator.onLine&&attempted.current!==routeKey)void load();
+  },[allSent,online,busy,routeKey,load]);
   const sent=rows.filter(r=>r.state==="sent").length;
   const pending=rows.some(r=>r.state==="sending"||r.state==="review");
   const missing=rows.filter(r=>r.state==="missing");
+  const compact=rows.length>0&&sent===rows.length;
+  useEffect(()=>{
+    if(offer.current!==routeKey||!saved||busy)return;
+    offer.current=null;
+    if(compact&&!done)card.current?.scrollIntoView({
+      block:"nearest",behavior:window.matchMedia?.("(prefers-reduced-motion: reduce)").matches?"auto":"smooth",
+    });
+  },[routeKey,saved,busy,compact,done]);
   const marked=done?.undelivered??undelivered;
   const ready=!!saved&&!done&&rows.length>0&&online&&!pending&&
     missing.every(r=>!!drafts&&!drafts.has(keyFor(r.venue))&&undelivered.includes(r.venue));
@@ -58,19 +96,19 @@ export function FinishCheck({date,account,stops,progress,online,demo=false}:Prop
     lock.current=true;setBusy(true);setError("");
     try{
       if(missing.length&&(await flags(rows)).size)throw Error("V telefóne je ešte uložený podpis. Dokonči dodací list.");
-      const result=demo?{completedAt:Date.now(),undelivered}:
+      const receipt=demo?{completedAt:Date.now(),undelivered}:
         await request<Completed>(path,{action:"finish",date,revision:saved.revision,undelivered});
-      setSaved(previous=>previous?{...previous,completed:result}:null);
+      setResult(previous=>previous?.key===routeKey?{...previous,snapshot:{...previous.snapshot,completed:receipt}}:previous);
     }catch(e){
       setError(e instanceof Error?e.message:"Ukončenie jazdy sa nepodarilo overiť.");
-      setSaved(null);setUndelivered([]);
+      setResult(null);setUndelivered([]);
     }finally{lock.current=false;setBusy(false);}
   }
-  if(!open)return <button type="button" className={primary} onClick={()=>void load()}>{demo?"Skúsiť ukončenie jazdy":"Ukončiť jazdu"}</button>;
-  return <section aria-labelledby={heading} className="space-y-3 rounded-xl border border-[#d7e4dc] bg-white p-3 sm:p-4">
-    <h3 id={heading} className="text-lg font-bold">{done?"Jazda ukončená":"Kontrola pred ukončením jazdy"}</h3>
+  if(!open&&!allSent)return <button type="button" className={primary} onClick={()=>void load()}>{demo?"Skúsiť ukončenie jazdy":"Ukončiť jazdu"}</button>;
+  return <section ref={card} aria-labelledby={heading} className={"scroll-mt-4 space-y-3 rounded-xl border p-3 sm:p-4 "+(compact?"border-[#a7c7ae] bg-[#edf5ed]":"border-[#d7e4dc] bg-white")}>
+    <h3 id={heading} className="text-lg font-bold">{done?"Jazda ukončená":compact?"Ukončenie jazdy":"Kontrola pred ukončením jazdy"}</h3>
     {demo&&<p className="text-sm font-semibold">Skúška. Ukončenie nič nezapisuje do skutočného rozvozu.</p>}
-    {busy&&!saved&&<p role="status">Overujem dodacie listy…</p>}
+    {(busy||allSent&&online&&!saved&&!error)&&!saved&&<p role="status">Overujem dodacie listy…</p>}
     {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}
     {!online&&<p role="status" className="rounded-lg bg-[#f3f8dc] p-2 text-sm">Bez signálu vidíš posledný načítaný stav a podpisy z tohto telefónu. Jazdu potvrdíš po pripojení.</p>}
     {saved?.changed&&<p className="rounded-lg bg-[#f3f8dc] p-2 text-sm">Po poslednom ukončení sa trasa zmenila. Skontroluj ju znova.</p>}
@@ -78,7 +116,7 @@ export function FinishCheck({date,account,stops,progress,online,demo=false}:Prop
       Potvrdené o {timeFormat.format(new Date(done.completedAt))} · {sent} odoslaných · {done.undelivered.length} nedoručených
     </p>:<p className="text-sm">{sent} / {rows.length} dodacích listov odoslaných</p>}
     {!rows.length&&<p className="text-sm">Na dnes nie je žiadna zastávka na ukončenie.</p>}
-    <ul className="space-y-2">
+    {!compact&&<ul className="space-y-2">
       {rows.map(r=>{
         const local=!!drafts?.has(keyFor(r.venue));
         const declared=marked.includes(r.venue);
@@ -100,13 +138,13 @@ export function FinishCheck({date,account,stops,progress,online,demo=false}:Prop
           </label>}
         </li>;
       })}
-    </ul>
+    </ul>}
     {!done&&<p className="text-sm">Ukončenie jazdy neposiela žiadny e-mail.</p>}
     {!done&&missing.length>0&&drafts===null&&!busy&&<p className="text-sm">Podpisy v tomto telefóne sa nepodarilo overiť. Pred ukončením skús obnoviť kontrolu.</p>}
-    <div className="flex flex-wrap gap-2">
-      {!done&&<button type="button" className={primary} disabled={busy||!ready} onClick={()=>void finish()}>Potvrdiť ukončenie jazdy</button>}
+    {!done&&<SlideAction label="Ukončiť jazdu" disabled={!ready} busy={busy} onConfirm={finish}/>}
+    {(!compact||!saved||error)&&<div className="flex flex-wrap gap-2">
       <button type="button" className={secondary} disabled={busy} onClick={()=>void load()}>Obnoviť kontrolu</button>
-      <button type="button" className={secondary} disabled={busy} onClick={()=>setOpen(false)}>Zavrieť prehľad</button>
-    </div>
+      {!allSent&&<button type="button" className={secondary} disabled={busy} onClick={()=>setOpen(false)}>Zavrieť prehľad</button>}
+    </div>}
   </section>;
 }

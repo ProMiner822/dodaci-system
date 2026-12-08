@@ -6,6 +6,7 @@ import { acceptablePassword, activate, changeDriverPassword, createEnrollment, d
 
 import { addonChoices, addonFields, appendAddon, routeWithAddons } from "@/lib/driver-addons";
 import { finishFields, finishRoute, inspectFinish } from "@/lib/driver-finish";
+import {readRideStart,startDate,startRide} from "@/lib/driver-start";
 import { DriverRouteError } from "@/lib/driver-route-records";
 import { driverDate, driverToday, fetchDriverRoute } from "@/lib/driver-route";
 
@@ -32,6 +33,7 @@ const forms=z.discriminatedUnion("action",[
   z.object({action:z.literal("connect")}).strict(),
   z.object({action:z.literal("add-on"),...addonFields}).strict(),
   z.object({action:z.literal("finish"),...finishFields}).strict(),
+  z.object({action:z.literal("start"),date:startDate}).strict(),
   z.object({action:z.literal("logout")}).strict()
 ]);
 const noCacheSecure={httpOnly:true,secure:true,sameSite:"strict" as const,path:"/",maxAge:portalMaxAge};
@@ -72,7 +74,11 @@ export async function GET(r:NextRequest) {
     if(mode==="add-ons")return reply({venues:await addonChoices(date,session.role==="owner")});
     if(mode==="finish")return reply(await inspectFinish(date));
     if(mode!=="route")return error("Vyber platný deň.",400);
-    return reply(await routeWithAddons(await fetchDriverRoute(date)));
+    const [route,rideStartedAt]=await Promise.all([
+      fetchDriverRoute(date).then(routeWithAddons),
+      readRideStart(date).catch(()=>undefined),
+    ]);
+    return reply({...route,rideStartedAt});
   }catch(e){return e instanceof DriverRouteError?error(e.message,e.status):busy();}
 }
 export async function POST(r:NextRequest) {
@@ -106,6 +112,10 @@ export async function POST(r:NextRequest) {
     if(b.action==="add-on"){
       if(new URL(r.url).origin!=="https://www.tropikavokado.sk")return deny();
       return reply(await appendAddon({date:b.date,venue:b.venue,qty:b.qty,free:b.free,requestId:b.requestId},session.name,session.role==="owner"));
+    }
+    if(b.action==="start"){
+      if(new URL(r.url).origin!=="https://www.tropikavokado.sk")return deny();
+      return reply(await startRide(b.date,session.name));
     }
     if(b.action==="finish"){
       if(new URL(r.url).origin!=="https://www.tropikavokado.sk")return deny();
