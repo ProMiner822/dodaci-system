@@ -3,7 +3,7 @@ import {useCallback,useEffect,useId,useLayoutEffect,useRef,useState} from "react
 import type {PointerEvent} from "react";
 import {driverAllowsFree} from "@/lib/driver-quantities";
 import {readOfflineDraft,removeOfflineDraft,saveOfflineDraft} from "./offline-drafts";
-type Draft={to:string;from:string;subject:string;text:string;filename:string};
+type Draft={to:string;from:string;subject:string;filename:string;text?:string;body?:{number:string;customer:string;count:string;total:string}};
 type State="ready"|"sending"|"sent"|"review";
 const path="/api/vodic-doklad";
 const primary="rounded-lg bg-[#153b2c] px-4 py-2 font-semibold text-white disabled:opacity-50";
@@ -308,7 +308,13 @@ export function RouteSignature({onState,stop,initial,localKey,online=true}:Props
         <p><strong>Od:</strong> {draft.from}</p>
         <p><strong>Komu:</strong> {draft.to} (bez kópie)</p>
         <p><strong>Predmet:</strong> {draft.subject}</p>
-        <p className="whitespace-pre-line">{draft.text}</p>
+        {draft.body?<div className="space-y-3">
+          <p>Dobrý deň,</p>
+          <p>v prílohe posielame dodací list <strong>{draft.body.number}</strong>.</p>
+          <p>Odberateľ: {draft.body.customer}</p>
+          <p>Počet kusov: {draft.body.count}</p>
+          <p>Suma spolu: {draft.body.total}</p>
+        </div>:<p className="whitespace-pre-line">{draft.text}</p>}
         <p><strong>Príloha:</strong> {draft.filename}</p>
         <label className="flex items-start gap-2"><input className="mt-1" type="checkbox" checked={approval} disabled={!online||!preview||busy} onChange={e=>setApproval(e.target.checked)} /> {stop?"Potvrdzujem odoslanie podpísaného dodacieho listu.":"Potvrdzujem odoslanie skúšobného e-mailu."}</label>
         <button type="button" className={primary} disabled={!online||!approval||!preview||busy} onClick={()=>void submit("send")}>{stop?"Odoslať dodací list":"Odoslať skúšobný e-mail"}</button>

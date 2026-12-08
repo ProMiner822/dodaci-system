@@ -5,7 +5,8 @@ import { z } from "zod";
 import { calculateDeliveryPrices } from "./calculations";
 import { driverAllowsFree } from "./driver-quantities";
 import { driverToday, fetchDriverRoute } from "./driver-route";
-import { formatDateSK, formatEUR } from "./formatting";
+import { driverNoteEmail, renderDriverNoteEmail } from "./driver-note-email";
+import { formatDateSK } from "./formatting";
 import { generateDeliveryPDF, type PDFData } from "./pdf";
 import { getCompanies } from "./storage";
 
@@ -75,12 +76,12 @@ export async function liveDraft(selection:Selection,delivered:number,freeQuantit
   };
   const draft={
     from,to:c.email,subject:"Avokádo dodací list "+formatDateSK(date),
-    text:`Dobrý deň,\n\nv prílohe posielame dodací list ${deliveryNumber}.\nOdberateľ: ${c.name}\nDodané: ${delivered} ks${freeQuantity?` (z toho ${freeQuantity} ks grátis)`:""}\nSuma spolu: ${formatEUR(data.totalWithVat)}\n\nTropic Avokáda`,
+    body:driverNoteEmail({deliveryNumber,customerName:c.name,delivered,freeQuantity,totalWithVat:data.totalWithVat}),
     filename:"dodaci-list-"+deliveryNumber+".pdf",
   };
   const secret=process.env.JWT_SECRET;
   if(!secret||secret.length<16)throw Error("Portal disabled");
-  const approval=createHmac("sha256",secret).update(JSON.stringify({kind:"live-driver-note-v1",ordered:stop.qty,revision:snapshot?.etag??"",data,draft})).digest("hex");
+  const approval=createHmac("sha256",secret).update(JSON.stringify({kind:"live-driver-note-v2",ordered:stop.qty,revision:snapshot?.etag??"",data,draft})).digest("hex");
   return {state,draft,data,approval,snapshot,ordered:stop.qty} as const;
 }
 type Ready=Extract<Awaited<ReturnType<typeof liveDraft>>,{state:"ready"}>;
@@ -107,8 +108,8 @@ export async function sendLiveNote(selection:Selection,prepared:Ready){
   try{
     // Private archive, saving the exact signed attachment before contacting SMTP.
     await put(receiptPath(date,venue),Buffer.from(pdf),{access:"private",allowOverwrite:false,addRandomSuffix:false,contentType:"application/pdf",abortSignal:AbortSignal.timeout(6000)});
-    const {from,to,filename,subject,text}=prepared.draft;
-    const r=await transporter.sendMail({from:{name:"Tropic Avokáda",address:from},to,subject,text,
+    const {from,to,filename,subject,body}=prepared.draft;
+    const r=await transporter.sendMail({from:{name:"Tropic Avokáda",address:from},to,subject,...renderDriverNoteEmail(body),
       attachments:[{filename,content:Buffer.from(pdf),contentType:"application/pdf"}]});
     if(!r.messageId||r.accepted.length!==1||String(r.accepted[0]).toLowerCase()!==to)throw Error("Unconfirmed send");
     try{await save({...claim,state:"sent",messageId:r.messageId},etag);}
