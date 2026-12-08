@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AddonForm } from "./addon-form";
 import {FinishCheck,stopAnchor} from "./finish-check";
 import {purgeOfflineDrafts,signatureKey} from "./offline-drafts";
@@ -23,19 +23,84 @@ const day=(delta=0)=>{
 function crates(n:number){const c=Math.floor(n/18),r=n%18;return c?c+" "+(c===1?"bedňa":c<=4?"bedne":"bední")+(r?" + "+r+" ks":""):n+" ks";}
 const testStop:Stop={venue:"EDOKIN Cubicon",address:"Staré Grunty 24, Bratislava",qty:30};
 function qtyText(n:number){return n+" ks"+(n>=18?" · "+crates(n):"");}
-function StopList({stops,test=false,controls}:{stops:Stop[];test?:boolean;controls?:(stop:Stop)=>React.ReactNode}){
+const stopStatus={
+  sent:{label:"Odoslané",color:"bg-[#dceee0] text-[#234735]"},
+  sending:{label:"Odosiela sa",color:"bg-[#eef0e9] text-[#3d5448]"},
+  review:{label:"Na overenie",color:"bg-[#fff1d2] text-[#614519]"},
+} as const;
+export function StopList({stops,test=false,progress,controls}:{stops:Stop[];test?:boolean;progress?:Progress|null;controls?:(stop:Stop)=>React.ReactNode}){
+  const [expanded,setExpanded]=useState<string|null>(null);
+  // A collapsed stop keeps its signature component after first open, preserving
+  // any in-progress fields and the local draft while another stop is open.
+  const [visited,setVisited]=useState<ReadonlySet<string>>(()=>new Set());
+  const [jump,setJump]=useState<{id:string}|null>(null);
+  const lastHash=useRef<string|null>(null);
+  useEffect(()=>{
+    function reveal(hash:string){
+      const id=hash.slice(1);
+      const stop=stops.find((_,i)=>id===stopAnchor(i));
+      if(!stop)return false;
+      setExpanded(stop.venue);
+      setVisited(previous=>previous.has(stop.venue)?previous:new Set([...previous,stop.venue]));
+      setJump({id});
+      return true;
+    }
+    function onHash(){
+      const hash=window.location.hash;
+      if(lastHash.current===hash)return;
+      lastHash.current=hash;
+      reveal(hash);
+    }
+    function onLink(e:MouseEvent){
+      if(e.defaultPrevented||e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||!(e.target instanceof Element))return;
+      const link=e.target.closest('a[href^="#zastavka-"]');
+      const hash=link?.getAttribute("href");
+      // FinishCheck links both scroll and reveal a collapsed destination. Handle
+      // clicks directly as well as native fragments so repeated jumps work.
+      if(hash&&reveal(hash))e.preventDefault();
+    }
+    onHash();
+    window.addEventListener("hashchange",onHash);
+    document.addEventListener("click",onLink);
+    return ()=>{window.removeEventListener("hashchange",onHash);document.removeEventListener("click",onLink);};
+  },[stops]);
+  useEffect(()=>{
+    if(!jump)return;
+    const target=document.getElementById(jump.id);
+    target?.querySelector("button")?.focus({preventScroll:true});
+    target?.scrollIntoView({block:"start"});
+  },[jump]);
+  function toggle(venue:string){
+    setExpanded(previous=>previous===venue?null:venue);
+    setVisited(previous=>previous.has(venue)?previous:new Set([...previous,venue]));
+  }
   return <>
     <p className="font-semibold">Na naloženie: {qtyText(stops.reduce((a,b)=>a+b.qty,0))}</p>
     {!stops.length&&<p>Na tento deň zatiaľ nie sú objednávky.</p>}
-    <ol className="space-y-3">{stops.map((s,i)=><li id={stopAnchor(i)} className="scroll-mt-4 rounded-lg bg-[#edf5ed] p-3" key={s.venue}>
-      <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-bold">{i+1}. {s.venue}</p>
-        {test&&<span className="rounded-full bg-[#ddf4a9] px-2 py-1 text-[11px] font-bold text-[#153b2c]">TEST</span>}
-      </div>
-      {s.address&&<p>{s.address}</p>}<p>{qtyText(s.qty)}</p>
-      {!!s.extraQty&&<p className="text-sm font-semibold">Doobjednané: +{s.extraQty} ks <span className="font-normal">· Pôvodne {s.qty-s.extraQty} ks</span></p>}
-      {!!s.extraFree&&<p className="text-sm">Z toho grátis: {s.extraFree} ks</p>}
-      {controls?.(s)}
-    </li>)}</ol>
+    {!!stops.length&&<ol className="divide-y divide-[#d7e4dc] rounded-xl border border-[#d7e4dc]">
+      {stops.map((s,i)=>{
+        const id=stopAnchor(i),open=expanded===s.venue;
+        const state=progress?.[s.venue];
+        const badge=state?stopStatus[state]:null;
+        return <li id={id} className="scroll-mt-4" key={s.venue}>
+          <button type="button" id={id+"-row"} aria-expanded={open} aria-controls={id+"-detail"} onClick={()=>toggle(s.venue)}
+            className="flex min-h-11 w-full items-center gap-2 rounded-sm px-3 py-2 text-left focus-visible:outline-2 focus-visible:outline-[#426c52]">
+            <span className="min-w-0 flex-1 break-words font-semibold leading-snug">{s.venue}</span>
+            {test&&<span className="shrink-0 rounded-full bg-[#ddf4a9] px-2 py-1 text-[11px] font-bold text-[#153b2c]">TEST</span>}
+            {badge&&<span className={"shrink-0 rounded-full px-2 py-1 text-[11px] font-semibold "+badge.color}>{badge.label}</span>}
+            <svg aria-hidden="true" className={"h-4 w-4 shrink-0 text-[#4b6155]"+(open?" rotate-180":"")} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="m3.5 6 4.5 4.5L12.5 6"/></svg>
+          </button>
+          <div id={id+"-detail"} aria-labelledby={id+"-row"} role="region" hidden={!open}>
+            {visited.has(s.venue)&&<div className="space-y-1 border-t border-[#d7e4dc] bg-[#edf5ed] p-3 text-sm">
+              {s.address&&<p>{s.address}</p>}<p className="font-semibold">{qtyText(s.qty)}</p>
+              {!!s.extraQty&&<p className="font-semibold">Doobjednané: +{s.extraQty} ks <span className="font-normal">· Pôvodne {s.qty-s.extraQty} ks</span></p>}
+              {!!s.extraFree&&<p>Z toho grátis: {s.extraFree} ks</p>}
+              {controls?.(s)}
+            </div>}
+          </div>
+        </li>;
+      })}
+    </ol>}
   </>;
 }
 async function api(url="/api/vodic",payload?:unknown){
@@ -131,7 +196,7 @@ export default function DriverPortal(){
           {demo?<div className="space-y-4">
             <RouteOverview venues={[testStop.venue]} done={testSent?1:0} orderCount={1} />
             <p className="rounded-lg border border-[#d1dca2] bg-[#f3f8dc] p-3 text-sm">Skúška na dnes ({new Intl.DateTimeFormat("sk-SK").format(new Date(day()+"T12:00:00Z"))}). Táto zastávka sa nepočíta do skutočných objednávok.</p>
-            <StopList stops={[testStop]} test controls={()=>user.role==="owner"?<RouteSignature key={user.name+"|"+day()+"|test"} localKey={signatureKey(user.name,day(),"cubicon-trial")}
+            <StopList key={"test|"+user.name} stops={[testStop]} test progress={testSent?{[testStop.venue]:"sent"}:{}} controls={()=>user.role==="owner"?<RouteSignature key={user.name+"|"+day()+"|test"} localKey={signatureKey(user.name,day(),"cubicon-trial")}
               online={online} onState={s=>{if(s==="sent")setTestSent(true);}} />:null} />
             <FinishCheck date={day()} account={user.name} stops={[testStop]} progress={testSent?{[testStop.venue]:"sent"}:{}} online={online} demo />
             <a href="/vodic" className="inline-block text-sm font-semibold underline">Prejsť na skutočný rozvoz</a>
@@ -155,7 +220,7 @@ export default function DriverPortal(){
                 setRefresh(n=>n+1);
               }} />}
               {closed&&date===day()&&progress===null&&<p className="text-sm">Stav odoslania sa nepodarilo načítať. Pri zastávke ho môžeš overiť.</p>}
-              <StopList stops={stops} controls={s=>closed&&date===day()?<RouteSignature
+              <StopList key={user.name+"|"+date} stops={stops} progress={progress} controls={s=>closed&&date===day()?<RouteSignature
                 key={user.name+"|"+date+"|"+s.venue} stop={{date,venue:s.venue,ordered:s.qty,plannedFree:s.extraFree??0}} initial={progress?.[s.venue]}
                 localKey={signatureKey(user.name,date,s.venue)} online={online}
                 onState={state=>{if(state!=="ready")setProgress(previous=>previous?{...previous,[s.venue]:state}:null);}} />:null} />

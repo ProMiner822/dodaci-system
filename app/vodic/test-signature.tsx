@@ -5,6 +5,14 @@ import {driverAllowsFree} from "@/lib/driver-quantities";
 import {readOfflineDraft,removeOfflineDraft,saveOfflineDraft} from "./offline-drafts";
 type Draft={to:string;from:string;subject:string;filename:string;text?:string;body?:{number:string;customer:string;count:string;total:string}};
 type State="ready"|"sending"|"sent"|"review";
+type LiveQuote={key:string;draft:Draft;proof:string};
+const isState=(value:unknown):value is State=>value==="ready"||value==="sending"||value==="sent"||value==="review";
+function isLiveDraft(d:unknown):d is Draft{
+  if(!d||typeof d!=="object")return false;
+  const v=d as Draft;
+  return [v.to,v.from,v.subject,v.filename,v.body?.number,v.body?.customer,v.body?.count,v.body?.total]
+    .every(value=>typeof value==="string"&&value.trim().length>0);
+}
 const path="/api/vodic-doklad";
 const primary="rounded-lg bg-[#153b2c] px-4 py-2 font-semibold text-white disabled:opacity-50";
 const secondary="rounded-lg border border-[#adc3b6] px-3 py-2 text-sm font-semibold disabled:opacity-50";
@@ -18,7 +26,9 @@ export function RouteSignature({onState,stop,initial,localKey,online=true}:Props
   const [signing,setSigning]=useState(false),[ink,setInk]=useState(false),[drawing,setDrawing]=useState(false);
   const [draft,setDraft]=useState<Draft|null>(null),[status,setStatus]=useState<State|null>(initial??null);
   const [delivered,setDelivered]=useState(String(stop?.ordered??0)),[free,setFree]=useState(String(stop?.plannedFree??0));
-  const [allowFree,setAllowFree]=useState(()=>!!stop&&driverAllowsFree(stop.venue)),[proof,setProof]=useState("");
+  const [allowFree,setAllowFree]=useState(()=>!!stop&&driverAllowsFree(stop.venue));
+  const [liveQuote,setLiveQuote]=useState<LiveQuote|null>(null),[draftFailure,setDraftFailure]=useState<{key:string;message:string}|null>(null);
+  const [quoteRetry,setQuoteRetry]=useState(0);
   const [local,setLocal]=useState<"saved"|"saving"|"error"|null>(null);
   const [checkFirst,setCheckFirst]=useState(false);
   const [unreachable,setUnreachable]=useState(false),[seenOrdered,setSeenOrdered]=useState(stop?.ordered??0);
@@ -30,9 +40,14 @@ export function RouteSignature({onState,stop,initial,localKey,online=true}:Props
   const canvas=useRef<HTMLCanvasElement>(null),active=useRef<number|null>(null);
   const dialog=useRef<HTMLDialogElement>(null),launch=useRef<HTMLButtonElement>(null);
   const pending=useRef(false);
+  const signedFor=useRef<string|null>(null);
+  const identity=stop?JSON.stringify([stop.date,stop.venue]):"";
+  const mountedFor=useRef(identity);
+  const reviewKey=useRef("");
   const touched=useRef(false),originalSignature=useRef<string|null>(null),writeSerial=useRef(0);
   function applyState(value:State){
     setStatus(value);
+    if(value!=="ready")setSigning(false);
     if(value==="sent"&&localKey){
       touched.current=true;
       writeSerial.current++;setLocal(null);
@@ -50,7 +65,7 @@ export function RouteSignature({onState,stop,initial,localKey,online=true}:Props
       setUnreachable(true);return "offline" as const;
     }finally{window.clearTimeout(timeout);}
     try{
-      const p=await r.json();if(!r.ok)throw Error(p.error);
+      const p=await r.json();if(!r.ok||!isState(p.state))throw Error(p.error||"Stav sa nepodarilo overiť.");
       applyState(p.state);setCheckFirst(false);
       if(!stop)setDraft(p.draft);
       else if(p.state==="ready"){
@@ -62,20 +77,25 @@ export function RouteSignature({onState,stop,initial,localKey,online=true}:Props
       return p.state as State;
     }catch(e){setError(e instanceof Error?e.message:"Stav sa nepodarilo načítať.");return null;}
   }
-  async function openSignature(){
-    if(!stop||status==="ready"||!online||!navigator.onLine){setSigning(true);return;}
-    if(pending.current)return;
-    pending.current=true;setBusy(true);setError("");
-    try{
-      const state=await checkStatus(true);
-      if(state==="ready"||state==="offline")setSigning(true);
-    }finally{pending.current=false;setBusy(false);}
+  function openSignature(){
+    setSigning(true);
   }
   useEffect(()=>{
     // This GET never generates a document or sends email.
     if(!stop&&navigator.onLine)void checkStatus();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[]);
+  useEffect(()=>{
+    if(mountedFor.current===identity)return;
+    const c=canvas.current;c?.getContext("2d")?.clearRect(0,0,c.width,c.height);
+    mountedFor.current=identity;touched.current=false;originalSignature.current=null;signedFor.current=null;writeSerial.current++;
+    setInk(false);setSigning(false);setDrawing(false);setSignedOrdered(null);setLocal(null);setCheckFirst(false);
+    setStatus(initial??null);setAllowFree(!!stop&&driverAllowsFree(stop.venue));
+    setSeenOrdered(stop?.ordered??0);setDelivered(String(stop?.ordered??0));setFree(String(stop?.plannedFree??0));
+    setLiveQuote(null);setDraftFailure(null);setUnreachable(false);setError("");
+    // The queue normally keys this component by stop, but also discard stale ink if a parent reuses it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[identity]);
   useEffect(()=>{
     if(!localKey)return;
     if(initial&&initial!=="ready"){
@@ -92,7 +112,7 @@ export function RouteSignature({onState,stop,initial,localKey,online=true}:Props
         const scale=Math.min(1,(c.width-12)/image.naturalWidth,(c.height-12)/image.naturalHeight);
         const w=image.naturalWidth*scale,h=image.naturalHeight*scale;
         ctx.drawImage(image,(c.width-w)/2,(c.height-h)/2,w,h);
-        originalSignature.current=saved.png;setInk(true);
+        originalSignature.current=saved.png;signedFor.current=identity;setInk(true);
         if(stop){setDelivered(String(saved.delivered));setFree(String(saved.free));setSignedOrdered(saved.ordered);}
         setLocal("saved");
       };
@@ -101,7 +121,7 @@ export function RouteSignature({onState,stop,initial,localKey,online=true}:Props
     return ()=>{cancelled=true;};
     // The parent mounts a distinct component for each account and route stop.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[localKey,initial]);
+  },[localKey,initial,identity]);
   useEffect(()=>{
     if(!stop||touched.current)return;
     setSeenOrdered(stop.ordered);setDelivered(String(stop.ordered));
@@ -114,7 +134,7 @@ export function RouteSignature({onState,stop,initial,localKey,online=true}:Props
   const startStroke=useCallback((c:HTMLCanvasElement,x:number,y:number)=>{
     const ctx=c.getContext("2d");if(!ctx)return;
     touched.current=true;originalSignature.current=null;
-    setPreview("");setProof("");setApproval(false);setDrawing(true);
+    setPreview("");setApproval(false);setDrawing(true);
     ctx.strokeStyle="#153b2c";ctx.lineWidth=5;ctx.lineCap="round";ctx.lineJoin="round";
     ctx.beginPath();ctx.moveTo(...point(c,x,y));
   },[]);
@@ -185,24 +205,27 @@ export function RouteSignature({onState,stop,initial,localKey,online=true}:Props
     e.preventDefault();extendStroke(e.currentTarget,e.clientX,e.clientY);
   }
   function finish(e:PointerEvent<HTMLCanvasElement>){if(e.pointerId===active.current){active.current=null;setDrawing(false);}}
-  function closePad(){
-    const png=ink&&!drawing?signature():null;
+  function closePad(knownPng?:string){
+    const png=knownPng??(ink&&!drawing?signature():null);
+    let writes:Promise<void>|undefined;
+    if(png)signedFor.current=identity;
     if(png&&localKey){
       touched.current=true;originalSignature.current=png;
       const serial=++writeSerial.current;
       const baseline=signedOrdered??seenOrdered;
       setLocal("saving");if(stop)setSignedOrdered(baseline);
-      void saveOfflineDraft(localKey,{
+      writes=saveOfflineDraft(localKey,{
         png,delivered:stop?Number(delivered):30,free:stop?Number(free):0,ordered:stop?baseline:30,
       }).then(()=>{if(writeSerial.current===serial)setLocal("saved");})
         .catch(()=>{if(writeSerial.current===serial)setLocal("error");});
     }
     setDrawing(false);setSigning(false);
+    return writes;
   }
   function clear(){
     const c=canvas.current;c?.getContext("2d")?.clearRect(0,0,c.width,c.height);
-    active.current=null;touched.current=true;originalSignature.current=null;
-    setSignedOrdered(null);setDrawing(false);setInk(false);setPreview("");setProof("");setApproval(false);setError("");setLocal(null);
+    active.current=null;touched.current=true;originalSignature.current=null;signedFor.current=null;
+    setSignedOrdered(null);setDrawing(false);setInk(false);setPreview("");setApproval(false);setError("");setLocal(null);
     if(localKey){
       const serial=++writeSerial.current;
       void removeOfflineDraft(localKey).catch(()=>{if(writeSerial.current===serial)setLocal("error");});
@@ -225,37 +248,101 @@ export function RouteSignature({onState,stop,initial,localKey,online=true}:Props
   }
   const validQty=/^\d+$/.test(delivered)&&Number(delivered)>=1&&Number(delivered)<=100000
     &&/^\d+$/.test(free)&&Number(free)<=Number(delivered);
+  const editing=!stop||status===null||status==="ready";
+  const quoteKey=stop&&editing&&validQty&&online&&!checkFirst?
+    JSON.stringify([stop.date,stop.venue,Number(delivered),Number(free),stop.ordered,stop.plannedFree??0,quoteRetry]):"";
+  const quote=liveQuote?.key===quoteKey?liveQuote:null;
+  const quoteError=draftFailure?.key===quoteKey?draftFailure.message:null;
+  useLayoutEffect(()=>{
+    reviewKey.current=quoteKey;
+    return ()=>{reviewKey.current="";};
+  },[quoteKey]);
+  useEffect(()=>{
+    if(!quoteKey||!stop||!navigator.onLine)return;
+    const controller=new AbortController();
+    const timeout=window.setTimeout(()=>controller.abort(),9000);
+    let stale=false;
+    const timer=window.setTimeout(async()=>{
+      try{
+        const r=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},cache:"no-store",signal:controller.signal,
+          body:JSON.stringify({action:"draft",stop:{date:stop.date,venue:stop.venue},delivered:Number(delivered),free:Number(free)})});
+        const p=await r.json();
+        if(stale)return;
+        if(!r.ok||!isState(p.state))throw Error(p.error||"Návrh správy sa nepodarilo pripraviť.");
+        setUnreachable(false);
+        applyState(p.state);
+        if(p.state==="ready"){
+          if(!isLiveDraft(p.draft)||typeof p.proof!=="string"||!p.proof)throw Error("Návrh správy nie je úplný. Skús ho obnoviť.");
+          if(typeof p.ordered==="number")setSeenOrdered(p.ordered);
+          setLiveQuote({key:quoteKey,draft:p.draft,proof:p.proof});
+        }
+      }catch(e){
+        if(!stale)setDraftFailure({key:quoteKey,message:e instanceof Error&&e.name!=="AbortError"?e.message:
+          "Spojenie sa nepodarilo overiť. Skús načítať návrh správy znova."});
+      }finally{window.clearTimeout(timeout);}
+    },180);
+    return ()=>{stale=true;controller.abort();window.clearTimeout(timeout);window.clearTimeout(timer);};
+    // The key changes whenever the request inputs or retry state change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[quoteKey]);
   function adjust(qty:string,gratisValue:string){
-    setDelivered(qty);setFree(gratisValue);clear();
+    setDelivered(qty);setFree(gratisValue);setLiveQuote(null);setQuoteRetry(v=>v+1);clear();
   }
-  async function submit(action:"preview"|"send"){
-    if(!online||!navigator.onLine||checkFirst||pending.current||!ink||drawing||(stop&&!validQty)||(action==="send"&&(!approval||!preview||status!=="ready"||(stop&&!proof))))return;
+  const quoteReady=!!quote&&status==="ready"&&online&&!checkFirst;
+  async function sendLive(fromPad=false){
+    if(!stop||!quote||!quoteReady||!navigator.onLine||pending.current||!ink||drawing||!validQty||
+      (fromPad?!signing:signing||signedFor.current!==identity))return;
     const signed=signature();if(!signed)return;
     pending.current=true;setBusy(true);setError("");
-    if(action==="preview"){setPreview("");setProof("");setApproval(false);}
+    let known=false;
+    try{
+      if(fromPad)await closePad(signed);
+      if(reviewKey.current!==quote.key||!navigator.onLine){
+        setLiveQuote(null);setQuoteRetry(v=>v+1);
+        setError("Podmienky sa zmenili pred odoslaním. Správu skontroluj a potvrď znova.");
+        return;
+      }
+      const r=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},cache:"no-store",body:JSON.stringify({
+        action:"confirm-send",stop:{date:stop.date,venue:stop.venue},delivered:Number(delivered),free:Number(free),
+        signature:signed,approval:true,proof:quote.proof,
+      })});
+      const p=await r.json();
+      known=r.status>=400&&r.status<500;
+      if(!r.ok||!isState(p.state)||p.state==="ready")throw Error(p.error||"Odoslanie sa nepodarilo overiť.");
+      known=true;setUnreachable(false);applyState(p.state);
+    }catch(e){
+      setLiveQuote(null);
+      if(!known){
+        setCheckFirst(true);setUnreachable(true);
+        setError("Odoslanie sa nepodarilo overiť. Najprv skontroluj stav; nič sa znova neodošle automaticky.");
+      }else{
+        setQuoteRetry(v=>v+1);
+        setError(e instanceof Error?e.message:"Dodací list sa nepodarilo odoslať.");
+      }
+    }finally{pending.current=false;setBusy(false);}
+  }
+  async function submitDemo(action:"preview"|"send"){
+    if(stop||!online||!navigator.onLine||checkFirst||pending.current||!ink||drawing||
+      (action==="send"&&(!approval||!preview||status!=="ready")))return;
+    const signed=signature();if(!signed)return;
+    pending.current=true;setBusy(true);setError("");
+    if(action==="preview"){setPreview("");setApproval(false);}
     let reachedServer=false;
     try{
       const r=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({
-        action,signature:signed,...(stop?{stop:{date:stop.date,venue:stop.venue},delivered:Number(delivered),free:Number(free)}:{}),
-        ...(action==="send"?{approval:true,...(stop?{proof}:{})}:{})
+        action,signature:signed,...(action==="send"?{approval:true}:{})
       })});
       reachedServer=true;setUnreachable(false);
       if(!r.ok){const p=await r.json();throw Error(p.error||"Dodací list sa nepodarilo spracovať.");}
-      if(action==="preview"&&!stop){
+      if(action==="preview"){
         setPreview(URL.createObjectURL(await r.blob()));void checkStatus();
-      }
-      else{
+      }else{
         const p=await r.json();applyState(p.state);
-        if(action==="preview"&&p.pdf){
-          setDraft(p.draft);setProof(p.proof);
-          if(typeof p.ordered==="number")setSeenOrdered(p.ordered);
-          setPreview(URL.createObjectURL(new Blob([Uint8Array.from(atob(p.pdf),c=>c.charCodeAt(0))],{type:"application/pdf"})));
-        }
       }
     }catch(e){
       if(!reachedServer)setUnreachable(true);
       if(action==="send"){
-        setProof("");setPreview("");setApproval(false);
+        setPreview("");setApproval(false);
         if(!reachedServer)setCheckFirst(true);
         if(navigator.onLine)await checkStatus();
       }
@@ -264,7 +351,6 @@ export function RouteSignature({onState,stop,initial,localKey,online=true}:Props
         :e instanceof Error?e.message:"Dodací list sa teraz nepodarilo spracovať.");
     }finally{pending.current=false;setBusy(false);}
   }
-  const editing=!stop||status===null||status==="ready";
   const changed=!!stop&&signedOrdered!==null&&(signedOrdered!==seenOrdered||signedOrdered!==stop.ordered);
   return <div className="mt-3 space-y-3">
     {stop&&editing&&<div className="flex flex-wrap gap-3 text-sm">
@@ -277,19 +363,29 @@ export function RouteSignature({onState,stop,initial,localKey,online=true}:Props
       {allowFree&&Number(free)>0&&validQty&&<p className="w-full">{Number(delivered)-Number(free)} ks platených, {free} ks grátis.</p>}
     </div>}
     {editing&&<button ref={launch} type="button" disabled={busy||(!!stop&&!validQty)} className={primary} onClick={()=>void openSignature()}>{ink?"Upraviť podpis":"Podpísať dodací list"}</button>}
-    <dialog ref={dialog} onCancel={e=>{e.preventDefault();closePad();}} aria-labelledby={label}
+    <dialog ref={dialog} onCancel={e=>{e.preventDefault();void closePad();}} aria-labelledby={label}
       className="fixed inset-0 m-auto max-h-none w-[calc(100%-1.5rem)] max-w-lg touch-none select-none overflow-hidden overscroll-none rounded-2xl border border-[#d7e4dc] bg-[#f3f8f3] p-3 text-[#172b25] backdrop:bg-[#11261f]/65">
       <div className="space-y-2">
         <h3 id={label} className="font-semibold">{stop?"Podpis prevzatia":"Skúšobný podpis"}</h3>
+        {stop&&quoteReady&&quote&&<div className="space-y-1 rounded-lg bg-white p-2 text-xs">
+          <p className="break-all"><strong>Komu:</strong> {quote.draft.to} (bez kópie)</p>
+          <p><strong>{quote.draft.body?.customer}</strong> · Počet kusov: {quote.draft.body?.count} · <strong>{quote.draft.body?.total}</strong></p>
+          <p className="break-all"><strong>Dodací list:</strong> {quote.draft.body?.number}</p>
+          <p><strong>Predmet:</strong> {quote.draft.subject}</p>
+          <p className="break-all"><strong>Príloha:</strong> {quote.draft.filename}</p>
+        </div>}
         <canvas ref={canvas} aria-labelledby={label} width="900" height="300"
-          className="block h-[clamp(72px,31dvh,180px)] w-full touch-none select-none overscroll-none rounded-lg border border-dashed border-[#adc3b6] bg-white"
+          className={`block ${stop&&quoteReady?"h-[clamp(62px,21dvh,130px)]":"h-[clamp(72px,31dvh,180px)]"} w-full touch-none select-none overscroll-none rounded-lg border border-dashed border-[#adc3b6] bg-white`}
           style={{touchAction:"none",WebkitTouchCallout:"none",WebkitUserSelect:"none"}}
           onPointerDown={pointerStart} onPointerMove={pointerMove}
           onPointerUp={finish} onPointerCancel={finish} onLostPointerCapture={finish}/>
         <div className="flex flex-wrap gap-2">
-          <button type="button" className={primary} disabled={!ink||drawing} onClick={closePad}>Použiť podpis</button>
-          <button type="button" className={secondary} onClick={clear}>Vymazať podpis</button>
-          <button type="button" className={secondary} onClick={closePad}>Zavrieť</button>
+          <button type="button" className={primary} disabled={!ink||drawing||busy}
+            onClick={()=>{if(stop&&quoteReady)void sendLive(true);else void closePad();}}>
+            {stop?(quoteReady?"Potvrdiť a odoslať":"Uložiť podpis"):"Použiť podpis"}
+          </button>
+          <button type="button" className={secondary} onClick={clear} disabled={busy}>Vymazať podpis</button>
+          <button type="button" className={secondary} onClick={()=>void closePad()} disabled={busy}>Zavrieť</button>
         </div>
       </div>
     </dialog>
@@ -298,10 +394,29 @@ export function RouteSignature({onState,stop,initial,localKey,online=true}:Props
     {editing&&local==="saved"&&<p role="status" className="text-sm font-bold text-[#153b2c]">Podpis je uložený v tomto telefóne.</p>}
     {editing&&local==="error"&&<p role="alert" className="text-sm text-red-700">{ink?"Podpis sa v telefóne nepodarilo uložiť. Nezatváraj Rozvoz, kým nepríde signál.":"Uložený podpis sa v telefóne nepodarilo odstrániť."}</p>}
     {editing&&checkFirst&&<button type="button" className={secondary} disabled={!online} onClick={()=>void checkStatus()}>Overiť stav odoslania</button>}
-    {ink&&editing&&<>
-      {changed&&<p role="status" className="rounded-lg bg-[#f3f8dc] p-2 text-sm">Počet v rozvoze sa zmenil. Pred odoslaním skontroluj, že podpis patrí k skutočne dodaným {delivered} ks. Zmena dodaných kusov vyžaduje nový podpis.</p>}
+    {ink&&editing&&changed&&<p role="status" className="rounded-lg bg-[#f3f8dc] p-2 text-sm">Počet v rozvoze sa zmenil. Pred odoslaním skontroluj, že podpis patrí k skutočne dodaným {delivered} ks. Zmena dodaných kusov vyžaduje nový podpis.</p>}
+    {stop&&editing&&online&&quoteError&&<div className="space-y-2 text-sm">
+      <p role="alert">{quoteError}</p>
+      <button type="button" className={secondary} disabled={busy} onClick={()=>setQuoteRetry(v=>v+1)}>Obnoviť návrh</button>
+    </div>}
+    {stop&&editing&&quoteKey&&!quote&&!quoteError&&<p role="status" className="text-sm">Načítavam návrh správy…</p>}
+    {stop&&editing&&quote&&<section aria-label="Návrh e-mailu" className="space-y-2 rounded-lg border border-[#d7e4dc] bg-white p-3 text-sm">
+      <p className="break-all"><strong>Komu:</strong> {quote.draft.to} (bez kópie)</p>
+      <p className="break-all"><strong>Od:</strong> {quote.draft.from}</p>
+      <p><strong>Predmet:</strong> {quote.draft.subject}</p>
+      <p>Dobrý deň,</p>
+      <p>v prílohe posielame dodací list <strong>{quote.draft.body?.number}</strong>.</p>
+      <p>Odberateľ: {quote.draft.body?.customer}</p>
+      <p>Počet kusov: {quote.draft.body?.count}</p>
+      <p>Suma spolu: <strong>{quote.draft.body?.total}</strong></p>
+      <p className="break-all"><strong>Príloha:</strong> {quote.draft.filename}</p>
+      {ink&&!signing&&<button type="button" className={primary}
+        disabled={!quoteReady||busy||drawing||signedFor.current!==identity}
+        onClick={()=>void sendLive()}>{busy?"Odosielam…":"Potvrdiť a odoslať"}</button>}
+    </section>}
+    {!stop&&ink&&editing&&<>
       <div className="flex flex-wrap gap-2">
-        <button type="button" disabled={!online||checkFirst||!ink||drawing||busy} className={secondary} onClick={()=>void submit("preview")}>Pripraviť zelené PDF</button>
+        <button type="button" disabled={!online||checkFirst||!ink||drawing||busy} className={secondary} onClick={()=>void submitDemo("preview")}>Pripraviť zelené PDF</button>
         {preview&&<a href={preview} download={draft?.filename??"dodaci-list.pdf"} className={secondary}>Otvoriť PDF</a>}
       </div>
       {draft&&status==="ready"&&<section aria-label="Návrh e-mailu" className="space-y-2 rounded-lg border border-[#d7e4dc] bg-white p-3 text-sm">
@@ -317,7 +432,7 @@ export function RouteSignature({onState,stop,initial,localKey,online=true}:Props
         </div>:<p className="whitespace-pre-line">{draft.text}</p>}
         <p><strong>Príloha:</strong> {draft.filename}</p>
         <label className="flex items-start gap-2"><input className="mt-1" type="checkbox" checked={approval} disabled={!online||!preview||busy} onChange={e=>setApproval(e.target.checked)} /> {stop?"Potvrdzujem odoslanie podpísaného dodacieho listu.":"Potvrdzujem odoslanie skúšobného e-mailu."}</label>
-        <button type="button" className={primary} disabled={!online||!approval||!preview||busy} onClick={()=>void submit("send")}>{stop?"Odoslať dodací list":"Odoslať skúšobný e-mail"}</button>
+        <button type="button" className={primary} disabled={!online||!approval||!preview||busy} onClick={()=>void submitDemo("send")}>{stop?"Odoslať dodací list":"Odoslať skúšobný e-mail"}</button>
       </section>}
     </>}
     {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}

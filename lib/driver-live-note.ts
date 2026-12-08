@@ -81,8 +81,15 @@ export async function liveDraft(selection:Selection,delivered:number,freeQuantit
   };
   const secret=process.env.JWT_SECRET;
   if(!secret||secret.length<16)throw Error("Portal disabled");
-  const approval=createHmac("sha256",secret).update(JSON.stringify({kind:"live-driver-note-v2",ordered:stop.qty,revision:snapshot?.etag??"",data,draft})).digest("hex");
-  return {state,draft,data,approval,snapshot,ordered:stop.qty} as const;
+  const signedInputs={ordered:stop.qty,revision:snapshot?.etag??"",data,draft};
+  const approval=createHmac("sha256",secret).update(JSON.stringify({kind:"live-driver-note-v2",...signedInputs})).digest("hex");
+  // The driver can review the exact message and amounts before signing. This
+  // separate proof excludes only the pixels drawn afterwards and binds the
+  // recipient, immutable billable quantities, signature date and route revision.
+  const reviewProof=createHmac("sha256",secret).update(JSON.stringify({
+    kind:"live-driver-note-review-v1",...signedInputs,data:{...data,signatureData:""},
+  })).digest("hex");
+  return {state,draft,data,approval,reviewProof,snapshot,ordered:stop.qty} as const;
 }
 type Ready=Extract<Awaited<ReturnType<typeof liveDraft>>,{state:"ready"}>;
 export async function sendLiveNote(selection:Selection,prepared:Ready){

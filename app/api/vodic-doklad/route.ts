@@ -13,15 +13,23 @@ export const maxDuration=40;
 const secureHeaders={"Cache-Control":"private, no-store","X-Robots-Tag":"noindex, nofollow","X-Content-Type-Options":"nosniff"};
 const reply=(body:unknown,status=200)=>NextResponse.json(body,{status,headers:secureHeaders});
 const error=(message:string,status:number)=>reply({ok:false,error:message},status);
+const signatureField=z.string().max(330000).regex(/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/);
 const testSchema=z.object({
   action:z.enum(["preview","send"]),
-  signature:z.string().max(330000).regex(/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/),
+  signature:signatureField,
   approval:z.boolean().optional(),
- }).strict();
-const liveSchema=testSchema.extend({
+}).strict();
+const liveFields={
   stop:liveSelection,
   delivered:z.number().int().min(1).max(100000),
   free:z.number().int().min(0).max(100000),
+};
+const liveReviewSchema=z.object({action:z.literal("draft"),...liveFields}).strict();
+const liveSchema=z.object({
+  ...liveFields,
+  action:z.enum(["preview","send","confirm-send"]),
+  signature:signatureField,
+  approval:z.boolean().optional(),
   proof:z.string().regex(/^[0-9a-f]{64}$/).optional(),
 }).strict();
 const signedDate=new Intl.DateTimeFormat("sk-SK",{timeZone:"Europe/Bratislava",day:"numeric",month:"numeric",year:"numeric"});
@@ -74,17 +82,25 @@ export async function POST(r:NextRequest){
     const raw=await requestJson(r);
     if(raw&&typeof raw==="object"&&Object.hasOwn(raw,"stop")){
       try{
+        if("action" in raw&&raw.action==="draft"){
+          const quote=liveReviewSchema.safeParse(raw);
+          if(!quote.success)return error("Skontroluj počet kusov.",400);
+          const b=quote.data,prepared=await liveDraft(b.stop,b.delivered,b.free,"");
+          return prepared.state!=="ready"?reply({state:prepared.state}):
+            reply({state:"ready",draft:prepared.draft,proof:prepared.reviewProof,ordered:prepared.ordered});
+        }
         const checked=liveSchema.safeParse(raw);
         if(!checked.success||!validPng(checked.data.signature))return error("Skontroluj počet kusov a podpis.",400);
         const b=checked.data;
-        if(b.action==="send"&&(new URL(r.url).origin!=="https://www.tropikavokado.sk"||!b.approval||!b.proof))return error("Najprv skontroluj a potvrď odoslanie dodacieho listu.",403);
+        if(b.action!=="preview"&&(new URL(r.url).origin!=="https://www.tropikavokado.sk"||!b.approval||!b.proof))return error("Najprv skontroluj a potvrď odoslanie dodacieho listu.",403);
         const prepared=await liveDraft(b.stop,b.delivered,b.free,b.signature);
         if(prepared.state!=="ready")return reply({state:prepared.state});
         if(b.action==="preview"){
           const pdf=await generateDeliveryPDF(prepared.data);
           return reply({state:"ready",draft:prepared.draft,proof:prepared.approval,ordered:prepared.ordered,pdf:Buffer.from(pdf).toString("base64")});
         }
-        if(b.proof!==prepared.approval)return error("Údaje sa zmenili. Obnov rozvoz, skontroluj kusy a priprav nový náhľad.",409);
+        const approved=b.action==="confirm-send"?prepared.reviewProof:prepared.approval;
+        if(b.proof!==approved)return error("Údaje alebo adresát sa zmenili. Skontroluj nový náhľad pred odoslaním.",409);
         return reply({state:await sendLiveNote(b.stop,prepared)});
       }catch(e){return liveFailure(e);}
     }
