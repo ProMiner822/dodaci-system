@@ -16,7 +16,7 @@ const assets: Record<string,string> = {
 const HEADER = {
   "Cache-Control":"private, no-store, max-age=0",
   "X-Robots-Tag":"noindex, nofollow, noarchive",
-  "Referrer-Policy":"no-referrer",
+  "Referrer-Policy":"same-origin",
   "Content-Security-Policy":"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https://wolt-menu-images-cdn.wolt.com; connect-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
 };
 function ok(code?: string) {
@@ -47,7 +47,12 @@ export async function POST(req:NextRequest,{params}:Context) {
   if(Date.now()>=END) return gate("expired",410);
   const origin=req.headers.get("origin"), external=req.headers.get("host");
   const canonical=(process.env.NODE_ENV==="production"?"https://":"http://")+external;
-  if(!origin || ![req.nextUrl.origin,canonical].includes(origin) || req.headers.get("sec-fetch-site")==="cross-site") return response("Prístup nie je povolený.",403,"text/plain");
+  const sameBrowserOrigin=req.headers.get("sec-fetch-site")==="same-origin";
+  const exactOrigin=!!origin && [req.nextUrl.origin,canonical].includes(origin);
+  // Safari and in-app browsers can hide Origin on a form navigation.
+  // Browser-provided same-origin fetch metadata is enough in that case, never cross-site.
+  const allowed=exactOrigin || ((!origin||origin==="null") && sameBrowserOrigin);
+  if(!allowed || req.headers.get("sec-fetch-site")==="cross-site") return response("Prístup nie je povolený.",403,"text/plain");
   if(!req.headers.get("content-type")?.startsWith("application/x-www-form-urlencoded"))return gate("wrong",400);
   const reader=req.body?.getReader();
   if(!reader)return gate("wrong",400);
