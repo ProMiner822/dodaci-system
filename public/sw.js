@@ -56,6 +56,7 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith("/api/")) return; // always hit network for data
   if (url.pathname === "/sw.js") return;
+  if (url.pathname === "/edokinrozvoz" || url.pathname.startsWith("/edokinrozvoz/")) return; // the guest demo must not be cached
 
   event.respondWith(
     caches.open(CACHE).then(async (cache) => {

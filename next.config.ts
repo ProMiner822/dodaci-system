@@ -30,6 +30,7 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   devIndicators: false,
   outputFileTracingIncludes: {
+    "/edokinrozvoz/**": ["./lib/edokin-guest/**/*"],
     "/api/send-delivery": ["./public/fonts/**/*"],
     "/api/generate-pdf": ["./public/fonts/**/*"],
     "/api/vodic-doklad": ["./public/fonts/**/*"],

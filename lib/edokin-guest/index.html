@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="sk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#fffaf2">
+  <meta name="description" content="Súkromný skúšobný jedálny lístok EDO-KIN Cubicon s fotkami a košíkom.">
+  <title>EDO-KIN Cubicon – skúšobná objednávka</title>
+  <link rel="stylesheet" href="/edokinrozvoz/style.css">
+  <script type="module" src="/edokinrozvoz/app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#menu">Prejsť na jedálny lístok</a>
+  <header class="top">
+    <div class="top-inner wrap">
+      <a href="/edokinrozvoz" class="brand" aria-label="EDO-KIN Cubicon, domov"><span class="seal" aria-hidden="true">E</span><span>EDO<span class="brand-dash">–</span>KIN<small>CUBICON · BRATISLAVA</small></span></a>
+      <span class="demo"><i></i> Súkromná skúška</span>
+      <button class="cartbtn" type="button" data-open>Košík <span id="top-count">0</span></button>
+    </div>
+  </header>
+  <main class="wrap customer">
+    <section class="hero">
+      <div class="hero-copy">
+        <p class="eyebrow"><span></span> SUSHI &amp; ÁZIJSKÁ KUCHYŇA</p>
+        <h1>Na čo máš<br> <em>chuť?</em></h1>
+        <p>Od chrumkavých gyoza po čerstvé sushi. Objednaj si na skúšku domov alebo na osobný odber. Za jedlá zbieraš skúšobné body.</p>
+        <a class="button primary" href="#menu">Pozrieť menu <span aria-hidden="true">↓</span></a>
+      </div>
+      <div class="hero-visual">
+        <img id="hero-photo" alt="Futomaki losos v tempure z ponuky EDO-KIN Cubicon" fetchpriority="high">
+        <div class="hero-tag"><span></span> FUTOMAKI LOSOS V TEMPURE</div>
+      </div>
+    </section>
+    <section id="pause-notice" class="pause-notice" role="status" hidden></section>
+    <section class="service-grid" aria-label="Spôsob prevzatia a odmeny">
+      <div class="service-card" id="service-options"></div>
+      <div class="service-card rewards" id="rewards"></div>
+    </section>
+    <section id="tracking" class="tracking" aria-live="polite" hidden></section>
+    <section class="notify-panel" data-notify-panel aria-label="Upozornenia pre objednávku" hidden><h3>Daj mi vedieť, keď je hotovo</h3><p data-push-details role="status"></p><button class="cartbtn" type="button" disabled>Zapnúť upozornenia</button></section>
+    <div class="layout" id="menu">
+      <div class="menu-main">
+        <div class="menu-head"><div><p class="eyebrow"><span></span> EDO–KIN CUBICON</p><h2>Jedálny lístok</h2></div><p id="menu-count" aria-live="polite"></p></div>
+        <label class="search"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="10.8" cy="10.8" r="6.3"/><path d="m16 16 4 4"/></svg>
+          <span class="sr">Vyhľadať jedlo</span><input id="query" type="search" placeholder="Hľadaj jedlo, napr. losos alebo ramen" autocomplete="off"></label>
+        <div class="groups" id="groups" aria-label="Kategórie"></div>
+        <div id="catalog"></div>
+      </div>
+      <aside class="basket" aria-label="Košík">
+        <p class="eyebrow"><span></span> SKÚŠOBNÁ OBJEDNÁVKA</p>
+        <h2>Tvoj košík</h2>
+        <div id="side-items"></div>
+        <div id="side-prices"></div>
+        <button id="review-btn" data-open class="button primary full" disabled>Skontrolovať objednávku</button>
+        <p class="hint">Nič sa neplatí ani neposiela do reštaurácie.</p>
+      </aside>
+    </div>
+    <footer><span><b>EDO–KIN</b> / Dočasná zákaznícka skúška pre Cubicon</span><p>Ceny a fotky z verejnej ponuky na Wolte. Ceny v reštaurácii sa môžu líšiť. Simulácia rozvozu a osobného odberu pre Cubicon; bez platieb a bez doručovania.</p><div><a href="https://wolt.com/sk/svk/bratislava/restaurant/edo-kin" rel="noreferrer">Zdroj ponuky</a><a href="https://edo-kin.sk/" rel="noreferrer">Oficiálny web EDO-KIN</a></div></footer>
+  <section id="guest-advance" class="guest-advance" hidden><div><strong>Simulátor doručenia</strong><p>Preklikaj si ďalšie kroky. Nič sa neodošle.</p></div><button class="button primary" type="button" id="guest-next">Ďalší krok</button></section></main>
+  <div class="mobile-cart"><button data-open class="button primary full" type="button"><span id="mobile-count">Otvoriť košík</span><strong id="mobile-total">0,00 €</strong></button></div>
+  <dialog class="customer-order" id="order" aria-labelledby="order-title">
+    <header class="dialog-head"><div><p class="eyebrow"><span></span> IBA SIMULÁCIA</p><h2 id="order-title">Skontroluj objednávku</h2></div><button id="close" class="close" aria-label="Zavrieť košík" type="button">×</button></header>
+    <div id="dialog-content"></div>
+    <section class="notify-panel" data-notify-panel aria-label="Upozornenia pre objednávku" hidden><h3>Daj mi vedieť, keď je hotovo</h3><p data-push-details role="status"></p><button class="cartbtn" type="button" disabled>Zapnúť upozornenia</button></section>
+  </dialog>
+  <div class="sr" id="announce" aria-live="polite"></div>
+</body>
+</html>
