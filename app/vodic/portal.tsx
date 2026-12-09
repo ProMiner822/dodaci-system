@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import TropikLogo from "../_components/TropikLogo";
 import { AddonForm } from "./addon-form";
 import {FinishCheck,stopAnchor} from "./finish-check";
 import {purgeOfflineDrafts,signatureKey} from "./offline-drafts";
@@ -215,7 +216,7 @@ export default function DriverPortal(){
   return <main className="min-h-screen bg-[#f3f8f3] px-4 py-8 text-[#172b25]">
     <div className="mx-auto max-w-xl space-y-4">
       <header className="relative rounded-2xl bg-[#153b2c] p-5 text-white">
-        <p className="text-xs font-bold tracking-widest text-[#ddf4a9]">TROPIC AVOKÁDA</p><h1 className="text-3xl font-bold">Rozvoz</h1>
+        <TropikLogo className="mb-1.5 block h-auto w-36 max-w-[65%]" /><h1 className="text-3xl font-bold">Rozvoz</h1>
         {user&&<p className="mt-1 text-sm text-[#d4e6d8]">{user.name} · {user.role==="owner"?"Správca":"Vodička"}</p>}
         {user?.role==="owner"&&!demo&&<div className="absolute right-4 top-4 z-10" onKeyDown={e=>{if(e.key==="Escape")setMenu(false);}}>
           <button type="button" aria-label="Menu správcu" aria-expanded={menu} aria-controls="owner-nav"

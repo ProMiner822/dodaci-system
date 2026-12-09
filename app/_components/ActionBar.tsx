@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Spinner from "./Spinner";
+import TropikLogo from "./TropikLogo";
 import HeaderMenu from "./HeaderMenu";
 import { btn } from "@/lib/styles";
 
@@ -70,13 +71,8 @@ export default function ActionBar({
             )}
           </button>
         ) : (
-          <div className="flex min-w-0 items-center gap-2.5 p-1">
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-sm bg-accent font-mono text-sm font-bold text-accent-ink">
-              T
-            </span>
-            <span className="text-sm font-extrabold uppercase tracking-[0.16em]">
-              Tropic
-            </span>
+          <div className="flex min-w-0 max-w-[9rem] items-center rounded-md bg-[#073e32] px-1.5 py-0.5">
+            <TropikLogo className="block h-auto w-28 max-w-full" />
           </div>
         )}
 

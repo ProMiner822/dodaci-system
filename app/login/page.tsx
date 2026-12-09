@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import TropikLogo from "../_components/TropikLogo";
 import ThemeToggle from "../_components/ThemeToggle";
 import { INPUT_CLASSES, btn } from "@/lib/styles";
 
@@ -50,19 +51,13 @@ export default function LoginPage() {
         <ThemeToggle />
       </div>
       <div className="reveal w-full max-w-sm">
-        {/* Manifest mark */}
-        <div className="mb-6 flex items-center gap-3">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded bg-accent font-mono text-lg font-bold text-accent-ink">
-            T
-          </span>
-          <div>
-            <h1 className="text-xl font-extrabold uppercase tracking-[0.16em] text-foreground">
-              Tropic
-            </h1>
-            <p className="font-mono text-xs uppercase tracking-wide text-muted">
-              Dodací systém
-            </p>
-          </div>
+        <div className="mb-6">
+          <h1 className="inline-flex max-w-full rounded-xl bg-[#073e32] px-4 py-2.5">
+            <TropikLogo className="block h-auto w-52 max-w-full" />
+          </h1>
+          <p className="mt-2 font-mono text-xs uppercase tracking-wide text-muted">
+            Dodací systém
+          </p>
         </div>
 
         <div>
