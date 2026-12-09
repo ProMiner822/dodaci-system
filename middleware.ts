@@ -13,7 +13,7 @@ export async function middleware(request: NextRequest) {
     }
     return new NextResponse(null, {
       status: 307,
-      headers: { ...headers, Location: edokinPath },
+      headers: { ...headers, Location: new URL(edokinPath, request.url).href },
     });
   }
   if (path === "/Edokinrozvoz") return NextResponse.redirect(new URL("/edokinrozvoz", request.url), 307);
