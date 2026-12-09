@@ -4,6 +4,18 @@ import { verifyToken, SESSION_COOKIE } from "@/lib/auth";
 
 export async function middleware(request: NextRequest) {
   const path = request.nextUrl.pathname;
+  // Shortcut URLs do not proxy staff pages or grant access to the private EDOKIN pilot.
+  const edokinPath = path === "/edokincasnik" ? "/obsluha" : path === "/edokinkurier" ? "/vodic" : null;
+  if (edokinPath) {
+    const headers = { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex, nofollow" };
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      return new NextResponse(null, { status: 405, headers: { ...headers, Allow: "GET, HEAD" } });
+    }
+    return new NextResponse(null, {
+      status: 307,
+      headers: { ...headers, Location: new URL(edokinPath, "https://edokin-cubicon-menu-test.greenbug17.chatgpt.site").href },
+    });
+  }
   if (path === "/Edokinrozvoz") return NextResponse.redirect(new URL("/edokinrozvoz", request.url), 307);
   if (path === "/edokinrozvoz" || path.startsWith("/edokinrozvoz/")) return NextResponse.next();
   // The driver portal validates its own distinct session and role on every API call.
