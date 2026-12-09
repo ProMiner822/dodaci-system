@@ -4,8 +4,8 @@ import { verifyToken, SESSION_COOKIE } from "@/lib/auth";
 
 export async function middleware(request: NextRequest) {
   const path = request.nextUrl.pathname;
-  // Shortcut URLs do not proxy staff pages or grant access to the private EDOKIN pilot.
-  const edokinPath = path === "/edokincasnik" ? "/obsluha" : path === "/edokinkurier" ? "/vodic" : null;
+  // Shortcut URLs only show the existing code-gated EDOKIN demo.
+  const edokinPath = path === "/edokincasnik" ? "/edokinrozvoz/obsluha" : path === "/edokinkurier" ? "/edokinrozvoz/kurier" : null;
   if (edokinPath) {
     const headers = { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex, nofollow" };
     if (request.method !== "GET" && request.method !== "HEAD") {
@@ -13,7 +13,7 @@ export async function middleware(request: NextRequest) {
     }
     return new NextResponse(null, {
       status: 307,
-      headers: { ...headers, Location: new URL(edokinPath, "https://edokin-cubicon-menu-test.greenbug17.chatgpt.site").href },
+      headers: { ...headers, Location: edokinPath },
     });
   }
   if (path === "/Edokinrozvoz") return NextResponse.redirect(new URL("/edokinrozvoz", request.url), 307);
