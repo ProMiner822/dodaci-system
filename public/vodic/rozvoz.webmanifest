@@ -10,7 +10,7 @@
   "background_color": "#f0f7ef",
   "theme_color": "#153b2c",
   "icons": [
-    { "src": "/icons/rozvoz-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "/icons/rozvoz-512.png", "sizes": "512x512", "type": "image/png" }
+    { "src": "/icons/tropik-rozvoz-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/tropik-rozvoz-512.png", "sizes": "512x512", "type": "image/png" }
   ]
 }
