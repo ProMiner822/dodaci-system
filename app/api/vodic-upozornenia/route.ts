@@ -1,7 +1,7 @@
 import {NextRequest,NextResponse} from "next/server";
 import {z} from "zod";
 import {portalCookie,portalSession} from "@/lib/driver-portal";
-import {activeReminderEndpoint,pushSubscription,reminderConfig,saveReminderSubscription} from "@/lib/driver-reminders";
+import {activeReminderEndpoint,pushSubscription,reminderConfig,saveReminderSubscription,sendDriverTestReminder} from "@/lib/driver-reminders";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -9,6 +9,7 @@ const reply=(body:unknown,status=200)=>NextResponse.json(body,{status,headers:{"
 const session=(r:NextRequest)=>portalSession(r.cookies.get(portalCookie)?.value);
 const changes=z.discriminatedUnion("action",[
   z.object({action:z.literal("subscribe"),subscription:pushSubscription}).strict(),
+  z.object({action:z.literal("test"),endpoint:z.string().max(2000)}).strict(),
   z.object({action:z.literal("disable"),endpoint:z.string().max(2000)}).strict(),
 ]);
 export async function GET(r:NextRequest){
@@ -44,6 +45,14 @@ export async function POST(r:NextRequest){
     const parsed=changes.safeParse(json);
     if(!parsed.success)return reply({error:"Toto zariadenie neposkytlo podporované upozornenia."},400);
     const b=parsed.data;
+    if(b.action==="test"){
+      const config=reminderConfig();
+      if(!config)return reply({error:"Upozornenia ešte nie sú pripravené."},503);
+      const result=await sendDriverTestReminder(config,user.name,user.version,b.endpoint);
+      if(result==="accepted")return reply({ok:true});
+      if(result==="already-tested")return reply({error:"Jedna skúšobná správa sa už dnes spustila."},429);
+      return reply({error:"Na tomto telefóne najprv zapni upozornenia. Ak už sú zapnuté, vypni ich a znova zapni."},409);
+    }
     if(b.action==="subscribe"&&!reminderConfig())return reply({error:"Upozornenia ešte nie sú pripravené."},503);
     if(b.action==="subscribe"){
       try{await crypto.subtle.importKey("raw",Uint8Array.from(Buffer.from(b.subscription.keys.p256dh,"base64url")),

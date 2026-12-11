@@ -52,6 +52,35 @@ export async function saveReminderSubscription(name:string,version:string,value:
   throw Error("Subscription update conflict");
 }
 
+// A test is scoped to the calling account and the device it currently has enabled.
+export async function sendDriverTestReminder(
+  config:NonNullable<ReturnType<typeof reminderConfig>>,name:string,version:string,endpoint:string,now=Date.now(),
+){
+  const record=await readSubscription(name);
+  const subscription=record?.value.version===version?record.value.subscription:null;
+  if(!subscription||subscription.endpoint!==endpoint)return "no-opt-in";
+  const claim=prefix+"test/"+new Date(now).toISOString().slice(0,10)+"-"+hash(name)+".json";
+  try{
+    await put(claim,"{}",{access:"private",allowOverwrite:false,addRandomSuffix:false,
+      contentType:"application/json",abortSignal:AbortSignal.timeout(6000)});
+  }catch(e){
+    if(e instanceof BlobPreconditionFailedError)return "already-tested";
+    throw e;
+  }
+  if(await activeReminderEndpoint(name,version)!==endpoint)return "no-opt-in";
+  try{
+    await sendNotification(subscription,JSON.stringify({kind:"driver-test"}),{
+      TTL:90,urgency:"high",topic:"tropik-driver-test",timeout:6000,
+      vapidDetails:{subject:"https://www.tropikavokado.sk/vodic",publicKey:config.publicKey,privateKey:config.privateKey}
+    });
+    return "accepted";
+  }catch(e){
+    const status=(e as {statusCode?:number}|null)?.statusCode;
+    if(status===404||status===410)return "expired-device";
+    throw Error("Test driver notification unavailable");
+  }
+}
+
 export async function sendHourlyDriverReminder(config:NonNullable<ReturnType<typeof reminderConfig>>,now=new Date()){
   const hour=reminderHour(now);
   if(hour===null)return "outside-hours";

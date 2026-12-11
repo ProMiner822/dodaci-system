@@ -65,10 +65,37 @@ export function DriverNotifications(){
     }catch(e){setMessage(e instanceof Error?e.message:"Nastavenie upozornení sa nepodarilo.");}
     finally{setInFlight(false);}
   }
+  async function sendTest(){
+    if(!active||inFlight)return;
+    setMessage("");setInFlight(true);
+    try{
+      const reg=await navigator.serviceWorker.getRegistration("/vodic");
+      const sub=await reg?.pushManager.getSubscription();
+      if(!reg||!sub)throw Error("Najprv zapni pripomienky na tomto telefóne.");
+      // Check for the worker version that recognizes the dedicated test payload.
+      await reg.update();
+      const worker=reg.active;
+      if(!worker)throw Error("Zavri Rozvoz, otvor ho z ikony na ploche a skús to znova.");
+      const ready=await new Promise<boolean>(resolve=>{
+        const channel=new MessageChannel();
+        const finish=(ok:boolean)=>{clearTimeout(timer);channel.port1.close();resolve(ok);};
+        const timer=window.setTimeout(()=>finish(false),2500);
+        channel.port1.onmessage=(event)=>finish(event.data==="driver-test-ready");
+        worker.postMessage("driver-test-ready",[channel.port2]);
+      });
+      if(!ready)throw Error("Zavri Rozvoz, otvor ho z ikony na ploche a skús to znova.");
+      await request({action:"test",endpoint:sub.endpoint});
+      setMessage("Skúšobná správa odoslaná. Skontroluj upozornenia na telefóne.");
+    }catch(e){setMessage(e instanceof Error?e.message:"Skúšobnú správu sa nepodarilo odoslať.");}
+    finally{setInFlight(false);}
+  }
   return <div className="space-y-1 text-sm">
     <button type="button" className="underline" disabled={inFlight} onClick={()=>void toggle()}>
       {inFlight?"Ukladám…":active?"Vypnúť pripomienky na tomto telefóne":"Zapnúť pripomienky dodacích listov"}
     </button>
+    {active&&<button type="button" className="block underline" disabled={inFlight} onClick={()=>void sendTest()}>
+      Poslať skúšobnú notifikáciu
+    </button>}
     {message&&<p role="status">{message}</p>}
   </div>;
 }

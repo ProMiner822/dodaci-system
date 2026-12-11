@@ -77,9 +77,22 @@ self.addEventListener("fetch", (event) => {
   );
 });
 
+self.addEventListener("message", (event) => {
+  if (event.data === "driver-test-ready") event.ports[0]?.postMessage("driver-test-ready");
+});
+
 self.addEventListener("push", (event) => {
   let payload;
   try { payload = event.data?.json(); } catch { return; }
+  if (payload?.kind === "driver-test") {
+    event.waitUntil(self.registration.showNotification("Tropik Rozvoz", {
+      body: "Skúšobná notifikácia. Upozornenia na tomto telefóne fungujú.",
+      tag: "tropik-driver-test",
+      icon: "/icons/tropik-rozvoz-192.png",
+      data: { kind: "driver-test" },
+    }));
+    return;
+  }
   if (payload?.kind !== "driver-documents" || !/^20\d\d-\d\d-\d\d$/.test(payload.date)) return;
   event.waitUntil(self.registration.showNotification("Tropik Rozvoz", {
     body: "Ešte chýba potvrdený dodací list. Otvor Rozvoz a skontroluj zastávky.",
@@ -90,7 +103,7 @@ self.addEventListener("push", (event) => {
 });
 
 self.addEventListener("notificationclick", (event) => {
-  if (event.notification.data?.kind !== "driver-documents") return;
+  if (!["driver-documents","driver-test"].includes(event.notification.data?.kind)) return;
   event.notification.close();
   event.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(async (windows) => {
     const existing = windows.find(client => new URL(client.url).pathname === "/vodic");
