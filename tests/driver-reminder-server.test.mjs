@@ -27,7 +27,7 @@ const hooks=registerHooks({resolve(specifier,context,next){
   }
   return next(specifier,context);
 }});
-const {sendHourlyDriverReminder,sendDriverTestReminder,schedulerAuthorized}=await import("../lib/driver-reminders.ts");
+const {sendHourlyDriverReminder,schedulerAuthorized}=await import("../lib/driver-reminders.ts");
 hooks.deregister();
 const cfg={publicKey:"x",privateKey:"y",secret:"fake-test-only"};
 test("requires bearer secret",()=>{
@@ -53,14 +53,4 @@ test("no start or no device opt-in never contacts the push provider",async()=>{
   ride={actor:"driver-a"};enabled=false;
   assert.equal(await sendHourlyDriverReminder(cfg,when),"no-opt-in");
   assert.equal(sends.length,0);
-});
-
-test("test only reaches the matching opted-in device once, without reading the route",async()=>{
-  ride=null; enabled=true; checks=0; claims=new Set(); sends=[];
-  assert.equal(await sendDriverTestReminder(cfg,"owner","v1","https://web.push.apple.com/other",+when),"no-opt-in");
-  assert.equal(await sendDriverTestReminder(cfg,"owner","v2",endpoint,+when),"no-opt-in");
-  assert.equal(await sendDriverTestReminder(cfg,"owner","v1",endpoint,+when),"accepted");
-  assert.equal(await sendDriverTestReminder(cfg,"owner","v1",endpoint,+when),"already-tested");
-  assert.equal(checks,0);
-  assert.deepEqual(sends,[[endpoint,{kind:"driver-test"}]]);
 });
