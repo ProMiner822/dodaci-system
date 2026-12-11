@@ -13,9 +13,11 @@ import { RouteOverview } from "./route-overview";
 import { RouteSignature } from "./test-signature";
 import { SlideAction } from "./slide-action";
 import { DriverNotifications } from "./driver-notifications";
+import { withDeadline } from "./request-deadline";
+import { pendingConfirmationVenues,reconcileConfirmedRoute,type RouteProgress } from "./route-progress-sync";
 type Session={name:string;role:"owner"|"driver"};
 type Stop={venue:string;address:string;qty:number;extraQty?:number;extraFree?:number};
-type Progress=Record<string,"sending"|"sent"|"review">;
+type Progress=RouteProgress;
 type RouteSnapshot={date:string;stops:Stop[];closed:boolean;progress:Progress|null;orders:number|undefined;rideStartedAt?:number|null};
 const emptyStops:Stop[]=[];
 const rideTime=new Intl.DateTimeFormat("sk-SK",{timeZone:"Europe/Bratislava",hour:"2-digit",minute:"2-digit"});
@@ -146,6 +148,50 @@ export default function DriverPortal(){
   const [route,setRoute]=useState<RouteSnapshot|null>(null);
   const {stops,closed,progress,orders}=route??{stops:emptyStops,closed:false,progress:null,orders:undefined};
   const loaded=route?.date;
+  const [sendWatch,setSendWatch]=useState<{account:string;date:string;venues:string[]}|null>(null);
+  const watchKey=route&&route.date===date&&route.closed&&date===day()&&user&&!demo?
+    JSON.stringify(pendingConfirmationVenues(route,sendWatch?.account===user.name&&sendWatch.date===date?sendWatch.venues:[])):"[]";
+  useEffect(()=>{
+    const venues=JSON.parse(watchKey) as string[];
+    if(!user||!online||!venues.length)return;
+    let cancelled=false,running=false,remaining=18;
+    let timer:number|undefined;
+    const canRead=()=>document.visibilityState!=="hidden"&&navigator.onLine;
+    function schedule(delay:number){
+      window.clearTimeout(timer);
+      timer=window.setTimeout(()=>{timer=undefined;void read();},delay);
+    }
+    function resume(){
+      if(!canRead())return;
+      remaining=18;
+      if(!running)schedule(0);
+    }
+    async function read(){
+      if(cancelled||running||!canRead()||remaining<=0)return;
+      running=true;remaining--;
+      try{
+        const payload=await withDeadline(9000,async signal=>{
+          const response=await fetch("/api/vodic?"+new URLSearchParams({mode:"route",date,sync:String(Date.now())}),
+            {cache:"no-store",signal});
+          if(!response.ok)throw Error("Read unavailable");
+          return await response.json() as unknown;
+        });
+        if(!cancelled)setRoute(previous=>reconcileConfirmedRoute(previous,payload,date,venues));
+      }catch{ /* Keep the last known state; a failed check never sends mail. */ }
+      finally{
+        running=false;
+        if(!cancelled&&remaining>0&&canRead())schedule(4000);
+      }
+    }
+    document.addEventListener("visibilitychange",resume);
+    window.addEventListener("pageshow",resume);
+    schedule(1100);
+    return ()=>{
+      cancelled=true;window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange",resume);
+      window.removeEventListener("pageshow",resume);
+    };
+  },[user,date,online,watchKey]);
   const startRequired=!!route&&route.date===date&&date===day()&&route.closed&&stops.length>0&&route.rideStartedAt===null&&online;
   const [starting,setStarting]=useState(false);
   const [startError,setStartError]=useState("");
@@ -179,11 +225,13 @@ export default function DriverPortal(){
       const p=await res.json();if(!res.ok)throw Error(p.error);
       if(p.date!==date||!Array.isArray(p.stops)||typeof p.closed!=="boolean")throw Error("Neplatný deň rozvozu.");
       if(!c.signal.aborted)setRoute(previous=>{
-        const progress:Progress|null=p.progress&&typeof p.progress==="object"?{...p.progress}:null;
+        let progress:Progress|null=p.progress&&typeof p.progress==="object"?{...p.progress}:null;
         // A slow route read must not undo an already acknowledged send.
-        if(progress&&previous?.date===date&&previous.progress){
+        if(previous?.date===date&&previous.progress){
           for(const [venue,state] of Object.entries(previous.progress))
-            if(state==="sent"&&p.stops.some((stop:Stop)=>stop.venue===venue))progress[venue]="sent";
+            if(state==="sent"&&p.stops.some((stop:Stop)=>stop.venue===venue)){
+              progress??={};progress[venue]="sent";
+            }
         }
         const serverStart=typeof p.rideStartedAt==="number"&&Number.isFinite(p.rideStartedAt)&&p.rideStartedAt>0
           ?p.rideStartedAt:p.rideStartedAt===null?null:undefined;
@@ -254,7 +302,7 @@ export default function DriverPortal(){
         </>}
         <div hidden={!!overview&&user.role==="owner"&&!demo} className="space-y-4">
         <section className={box+" space-y-4"}>
-          <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-xl font-bold">{demo?"Dnešný skúšobný rozvoz":date===day()?"Dnešný rozvoz":"Rozvoz na vybraný deň"}</h2><button disabled={busy} className="underline" onClick={()=>void run(async()=>{await api("/api/vodic",{action:"logout"});await purgeOfflineDrafts(user.name).catch(()=>{});setUser(null);setOverview(null);setMenu(false);setAddonNotice(null);setRoute(null);setTestStarted(false);setTestSent(false);setStartError("");})}>Odhlásiť sa</button></div>
+          <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-xl font-bold">{demo?"Dnešný skúšobný rozvoz":date===day()?"Dnešný rozvoz":"Rozvoz na vybraný deň"}</h2><button disabled={busy} className="underline" onClick={()=>void run(async()=>{await api("/api/vodic",{action:"logout"});await purgeOfflineDrafts(user.name).catch(()=>{});setUser(null);setOverview(null);setMenu(false);setAddonNotice(null);setRoute(null);setSendWatch(null);setTestStarted(false);setTestSent(false);setStartError("");})}>Odhlásiť sa</button></div>
           {!demo&&online&&<DriverNotifications key={user.name}/>}
           {demo?<div className="space-y-4">
             <RouteOverview venues={[testStop.venue]} done={testSent?1:0} orderCount={1} />
@@ -297,8 +345,14 @@ export default function DriverPortal(){
               <StopList key={user.name+"|"+date} stops={stops} progress={progress} controls={s=>closed&&date===day()?<RouteSignature
                 key={user.name+"|"+date+"|"+s.venue} stop={{date,venue:s.venue,ordered:s.qty,plannedFree:s.extraFree??0}} initial={progress?.[s.venue]}
                 localKey={signatureKey(user.name,date,s.venue)} online={online}
-                onState={state=>{if(state!=="ready")setRoute(previous=>previous?.date===date?
-                  {...previous,progress:{...previous.progress,[s.venue]:state}}:previous);}} />:null} />
+                onSendStarted={()=>setSendWatch(previous=>{
+                  const venues=previous?.date===date&&previous.account===user.name?previous.venues:[];
+                  return venues.includes(s.venue)?previous:{account:user.name,date,venues:[...venues,s.venue]};
+                })}
+                onSendRejected={()=>setSendWatch(previous=>previous?.date===date&&previous.account===user.name?
+                  {...previous,venues:previous.venues.filter(venue=>venue!==s.venue)}:previous)}
+                onState={state=>{if(state!=="ready")setRoute(previous=>previous?.date!==date||previous.progress?.[s.venue]==="sent"?previous:
+                  {...previous,progress:{...previous.progress,[s.venue]:state}});}} />:null} />
               {closed&&date===day()&&stops.length>0&&<FinishCheck key={user.name+"|"+date} date={date} account={user.name}
                 stops={stops} progress={progress} online={online} />}
               </>}

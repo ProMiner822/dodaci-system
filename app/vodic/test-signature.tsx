@@ -18,12 +18,12 @@ const path="/api/vodic-doklad";
 const primary="rounded-lg bg-[#153b2c] px-4 py-2 font-semibold text-white disabled:opacity-50";
 const secondary="rounded-lg border border-[#adc3b6] px-3 py-2 text-sm font-semibold disabled:opacity-50";
 type Stop={date:string;venue:string;ordered:number;plannedFree?:number};
-type Props={onState:(status:State)=>void;stop?:Stop;initial?:State;localKey?:string;online?:boolean};
+type Props={onState:(status:State)=>void;onSendStarted?:()=>void;onSendRejected?:()=>void;stop?:Stop;initial?:State;localKey?:string;online?:boolean};
 const point=(c:HTMLCanvasElement,x:number,y:number)=>{
   const r=c.getBoundingClientRect();
   return [(x-r.left)*c.width/r.width,(y-r.top)*c.height/r.height] as const;
 };
-export function RouteSignature({onState,stop,initial,localKey,online=true}:Props){
+export function RouteSignature({onState,onSendStarted,onSendRejected,stop,initial,localKey,online=true}:Props){
   const [signing,setSigning]=useState(false),[ink,setInk]=useState(false),[drawing,setDrawing]=useState(false);
   const [draft,setDraft]=useState<Draft|null>(null),[status,setStatus]=useState<State|null>(initial??null);
   const [delivered,setDelivered]=useState(String(stop?.ordered??0)),[free,setFree]=useState(String(stop?.plannedFree??0));
@@ -356,6 +356,7 @@ export function RouteSignature({onState,stop,initial,localKey,online=true}:Props
       // Stop offering a send immediately. A disconnect or timed-out response
       // does not prove that the server failed to submit the already approved mail.
       setCheckFirst(true);
+      onSendStarted?.();
       const {r,p}=await withDeadline(24000,async signal=>{
         const r=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},cache:"no-store",signal,body:JSON.stringify({
           action:"confirm-send",stop:{date:stop.date,venue:stop.venue},delivered:Number(delivered),free:Number(free),
@@ -372,6 +373,7 @@ export function RouteSignature({onState,stop,initial,localKey,online=true}:Props
       // An unknown outcome leaves the check-first latch in place. If a
       // parallel read already reported a server state, do not overwrite it.
       if(known){
+        onSendRejected?.();
         setCheckFirst(false);
         setQuoteRetry(v=>v+1);
         setError(e instanceof Error?e.message:"Dodací list sa nepodarilo odoslať.");
