@@ -12,6 +12,7 @@ import { OwnerDaily } from "./owner-daily";
 import { RouteOverview } from "./route-overview";
 import { RouteSignature } from "./test-signature";
 import { SlideAction } from "./slide-action";
+import { DriverNotifications } from "./driver-notifications";
 type Session={name:string;role:"owner"|"driver"};
 type Stop={venue:string;address:string;qty:number;extraQty?:number;extraFree?:number};
 type Progress=Record<string,"sending"|"sent"|"review">;
@@ -254,6 +255,7 @@ export default function DriverPortal(){
         <div hidden={!!overview&&user.role==="owner"&&!demo} className="space-y-4">
         <section className={box+" space-y-4"}>
           <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-xl font-bold">{demo?"Dnešný skúšobný rozvoz":date===day()?"Dnešný rozvoz":"Rozvoz na vybraný deň"}</h2><button disabled={busy} className="underline" onClick={()=>void run(async()=>{await api("/api/vodic",{action:"logout"});await purgeOfflineDrafts(user.name).catch(()=>{});setUser(null);setOverview(null);setMenu(false);setAddonNotice(null);setRoute(null);setTestStarted(false);setTestSent(false);setStartError("");})}>Odhlásiť sa</button></div>
+          {!demo&&online&&<DriverNotifications key={user.name}/>}
           {demo?<div className="space-y-4">
             <RouteOverview venues={[testStop.venue]} done={testSent?1:0} orderCount={1} />
             <p className="rounded-lg border border-[#d1dca2] bg-[#f3f8dc] p-3 text-sm">Skúška na dnes ({new Intl.DateTimeFormat("sk-SK").format(new Date(day()+"T12:00:00Z"))}). Táto zastávka sa nepočíta do skutočných objednávok.</p>

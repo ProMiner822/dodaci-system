@@ -76,3 +76,25 @@ self.addEventListener("fetch", (event) => {
     }),
   );
 });
+
+self.addEventListener("push", (event) => {
+  let payload;
+  try { payload = event.data?.json(); } catch { return; }
+  if (payload?.kind !== "driver-documents" || !/^20\d\d-\d\d-\d\d$/.test(payload.date)) return;
+  event.waitUntil(self.registration.showNotification("Tropik Rozvoz", {
+    body: "Ešte chýba potvrdený dodací list. Otvor Rozvoz a skontroluj zastávky.",
+    tag: "tropik-driver-documents-" + payload.date,
+    icon: "/icons/tropik-rozvoz-192.png",
+    data: { kind: "driver-documents" },
+  }));
+});
+
+self.addEventListener("notificationclick", (event) => {
+  if (event.notification.data?.kind !== "driver-documents") return;
+  event.notification.close();
+  event.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(async (windows) => {
+    const existing = windows.find(client => new URL(client.url).pathname === "/vodic");
+    if (existing) return existing.focus();
+    return self.clients.openWindow("/vodic");
+  }));
+});

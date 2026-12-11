@@ -57,6 +57,10 @@ async function getAccount(name:DriverUser){
   const a=role?r.index[role]:null;
   return role&&a?{value:a,role,...r}:null;
 }
+export async function driverReminderAccountVersion(name:string){
+  const r=await getAccount(name);
+  return r?.value.enrolled?r.value.version:null;
+}
 const setAccount=(r:{index:AccountIndex;etag?:string},role:DriverRole,value:Account)=>write(indexKey,{...r.index,[role]:value},r.etag);
 const derive=(text:string,salt:string)=>new Promise<string>((resolve,reject)=>{
   scrypt(text,Buffer.from(salt,"base64url"),32,{N:32768,r:8,p:3,maxmem:64*1024*1024},

@@ -1,0 +1,27 @@
+name: Tropik driver reminders
+on:
+  schedule:
+    - cron: "0 11-22 * * *"
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: tropik-driver-reminders
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    env:
+      REMINDER_SECRET: ${{ secrets.TROPIK_REMINDER_SECRET }}
+    steps:
+      - name: Check today's route
+        shell: bash
+        run: |
+          set -eu
+          if [[ -z "${REMINDER_SECRET}" ]]; then
+            echo "Driver reminders are not configured."
+            exit 0
+          fi
+          printf 'header = "Authorization: Bearer %s"\n' "$REMINDER_SECRET" |
+            curl --fail --silent --show-error --max-time 60 --output /dev/null --config - \
+            https://www.tropikavokado.sk/api/vodic-upozornenia/hodina

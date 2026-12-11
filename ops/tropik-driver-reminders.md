@@ -1,0 +1,11 @@
+# Driver reminder rollout (not enabled by default)
+
+1. Verify the production Vercel plan can run hourly Cron Jobs at minute precision. On an eligible plan, merge the example cron entry into the root `vercel.json`. Do not deploy hourly Cron configuration otherwise. An approved external scheduler may instead make the same HTTPS GET at the top of each hour with the same bearer authentication.
+2. Generate a dedicated VAPID pair with the installed `web-push generate-vapid-keys --json` command. Store the two values securely in production environment variables `TROPIK_PUSH_PUBLIC_KEY` and `TROPIK_PUSH_PRIVATE_KEY`. Set a random `CRON_SECRET` of at least 32 characters if the project does not already have one. Never commit or send either private key or the scheduler secret in chat.
+3. Deploy. The server checks Europe/Bratislava local time (13:00 to 23:59, including both DST offsets). It checks only the current route and targets only the enabled device of the account that started it. No notification if the route was not started, is closed, all notes are confirmed, or the actor hasn't opted in.
+4. Sign in on the driver's test phone and enable notifications (iPhone: add Rozvoz to Home Screen first). Verify an open isolated test ride produces one generic push at the expected time, tapping opens Rozvoz, an identical hourly tick does not send twice, and all confirmed notes suppress the next reminder. Do not create real orders or send a test to an opted-in driver without coordinating it.
+5. To suspend globally, disable the Cron schedule or remove a dedicated Tropik Push env variable and redeploy. On an individual device, use the Rozvoz disable control or revoke browser notification access.
+
+## Scheduler on the existing Vercel Hobby plan
+
+Do not deploy the example hourly Vercel Cron config on Hobby. Alternatively, after production env and the driver's test device are ready, copy the GitHub Actions example to `.github/workflows/tropik-driver-reminders.yml` and set `TROPIK_REMINDER_SECRET` as a GitHub Actions repository secret matching the dedicated Vercel scheduler secret. Use a newly generated dedicated secret, not an existing project-wide secret. GitHub scheduled runs can be late, and schedules on inactive public repositories can be disabled. Never run both schedulers in production.

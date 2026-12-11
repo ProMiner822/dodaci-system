@@ -1,0 +1,5 @@
+{
+  "crons": [
+    { "path": "/api/vodic-upozornenia/hodina", "schedule": "0 11-22 * * *" }
+  ]
+}

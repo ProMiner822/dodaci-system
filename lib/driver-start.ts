@@ -8,10 +8,13 @@ import {DriverRouteError} from "./driver-route-records";
 export const startDate=z.string().regex(/^20\d\d-\d\d-\d\d$/);
 const stored=z.object({startedAt:z.number().int().positive(),actor:z.string().min(1).max(30)}).strict();
 const key=(date:string)=>"dodaci-system/driver-route-start-v1/"+date+".json";
-export async function readRideStart(date:string){
+export async function readRideStartRecord(date:string){
   if(date!==driverToday())return null;
   const raw=await readPortalJson<unknown>(key(date));
-  return raw?stored.parse(raw.value).startedAt:null;
+  return raw?stored.parse(raw.value):null;
+}
+export async function readRideStart(date:string){
+  return (await readRideStartRecord(date))?.startedAt??null;
 }
 export async function startRide(date:string,actor:string){
   if(date!==driverToday())throw new DriverRouteError("Začať sa dá iba dnešná jazda.");
