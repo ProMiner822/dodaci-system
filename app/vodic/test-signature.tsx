@@ -3,6 +3,7 @@ import {useCallback,useEffect,useId,useLayoutEffect,useRef,useState} from "react
 import type {PointerEvent} from "react";
 import {driverAllowsFree} from "@/lib/driver-quantities";
 import {readOfflineDraft,removeOfflineDraft,saveOfflineDraft} from "./offline-drafts";
+import {withDeadline} from "./request-deadline";
 type Draft={to:string;from:string;subject:string;filename:string;text?:string;body?:{number:string;customer:string;count:string;total:string}};
 type State="ready"|"sending"|"sent"|"review";
 type LiveQuote={key:string;draft:Draft;proof:string};
@@ -30,7 +31,7 @@ export function RouteSignature({onState,stop,initial,localKey,online=true}:Props
   const [liveQuote,setLiveQuote]=useState<LiveQuote|null>(null),[draftFailure,setDraftFailure]=useState<{key:string;message:string}|null>(null);
   const [quoteRetry,setQuoteRetry]=useState(0);
   const [local,setLocal]=useState<"saved"|"saving"|"error"|null>(null);
-  const [checkFirst,setCheckFirst]=useState(false);
+  const [checkFirst,setCheckFirst]=useState(false),[checking,setChecking]=useState(false);
   const [unreachable,setUnreachable]=useState(false),[seenOrdered,setSeenOrdered]=useState(stop?.ordered??0);
   const [signedOrdered,setSignedOrdered]=useState<number|null>(null);
   const endpoint=stop?path+"?"+new URLSearchParams({date:stop.date,venue:stop.venue}):path;
@@ -45,7 +46,10 @@ export function RouteSignature({onState,stop,initial,localKey,online=true}:Props
   const mountedFor=useRef(identity);
   const reviewKey=useRef("");
   const touched=useRef(false),originalSignature=useRef<string|null>(null),writeSerial=useRef(0);
+  const confirmedStop=useRef<string|null>(null);
   function applyState(value:State){
+    if(stop&&confirmedStop.current===identity&&value!=="sent")return;
+    if(stop&&value==="sent")confirmedStop.current=identity;
     setStatus(value);
     if(value!=="ready")setSigning(false);
     if(value==="sent"&&localKey){
@@ -55,28 +59,55 @@ export function RouteSignature({onState,stop,initial,localKey,online=true}:Props
     }
     if(value!=="ready")onState(value);
   }
-  async function checkStatus(open=false){
-    let r:Response;
-    const controller=new AbortController(),timeout=window.setTimeout(()=>controller.abort(),4500);
+  async function checkStatus(allowReady=true,showError=allowReady){
     try{
-      r=await fetch(endpoint,{cache:"no-store",signal:controller.signal});
+      const p=await withDeadline(4500,async signal=>{
+        const r=await fetch(endpoint,{cache:"no-store",signal});
+        const data=await r.json();
+        if(!r.ok||!isState(data.state))throw Error(data.error||"Stav sa nepodarilo overiť.");
+        return data;
+      });
       setUnreachable(false);
-    }catch{
-      setUnreachable(true);return "offline" as const;
-    }finally{window.clearTimeout(timeout);}
-    try{
-      const p=await r.json();if(!r.ok||!isState(p.state))throw Error(p.error||"Stav sa nepodarilo overiť.");
-      applyState(p.state);setCheckFirst(false);
+      // A quick read can still say ready while the original request is
+      // arriving. Don't re-enable sending on an automatic check.
+      if(p.state==="ready"&&!allowReady)return "ready" as const;
+      setError("");applyState(p.state);setCheckFirst(false);
       if(!stop)setDraft(p.draft);
       else if(p.state==="ready"){
         setAllowFree(p.allowFree===true);setSeenOrdered(p.ordered);
-        if(open&&!touched.current){
-          setDelivered(String(p.ordered));setFree(String(p.allowFree?p.plannedFree??0:0));
-        }
       }
       return p.state as State;
-    }catch(e){setError(e instanceof Error?e.message:"Stav sa nepodarilo načítať.");return null;}
+    }catch(e){
+      if(showError){
+        setError(e instanceof Error&&e.name!=="TimeoutError"?e.message:
+          "Stav sa nepodarilo overiť. Skús to znova po pripojení.");
+      }
+      return null;
+    }
   }
+  async function verifyStatus(){
+    if(checking||pending.current)return;
+    setChecking(true);
+    try{await checkStatus(status!=="sending"&&status!=="review",true);}
+    finally{setChecking(false);}
+  }
+  useEffect(()=>{
+    if(!stop||status!=="sending"||!online)return;
+    // Read-only checks; never repeat the POST that sends the email.
+    let cancelled=false;
+    let timer:number;
+    let attempts=0;
+    async function poll(){
+      if(cancelled)return;
+      const result=await checkStatus(false);
+      if(!cancelled&&result!=="sent"&&result!=="review"&&++attempts<3)
+        timer=window.setTimeout(poll,4000);
+    }
+    timer=window.setTimeout(poll,2000);
+    return ()=>{cancelled=true;window.clearTimeout(timer);};
+    // Each stop is mounted with its own key.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[identity,status,online]);
   function openSignature(){
     setSigning(true);
   }
@@ -88,7 +119,7 @@ export function RouteSignature({onState,stop,initial,localKey,online=true}:Props
   useEffect(()=>{
     if(mountedFor.current===identity)return;
     const c=canvas.current;c?.getContext("2d")?.clearRect(0,0,c.width,c.height);
-    mountedFor.current=identity;touched.current=false;originalSignature.current=null;signedFor.current=null;writeSerial.current++;
+    mountedFor.current=identity;confirmedStop.current=null;touched.current=false;originalSignature.current=null;signedFor.current=null;writeSerial.current++;
     setInk(false);setSigning(false);setDrawing(false);setSignedOrdered(null);setLocal(null);setCheckFirst(false);
     setStatus(initial??null);setAllowFree(!!stop&&driverAllowsFree(stop.venue));
     setSeenOrdered(stop?.ordered??0);setDelivered(String(stop?.ordered??0));setFree(String(stop?.plannedFree??0));
@@ -99,8 +130,9 @@ export function RouteSignature({onState,stop,initial,localKey,online=true}:Props
   useEffect(()=>{
     if(!localKey)return;
     if(initial&&initial!=="ready"){
-      if(initial==="sent"){touched.current=true;void removeOfflineDraft(localKey).catch(()=>{});}
-      setStatus(initial);return;
+      if(initial==="sent"){confirmedStop.current=identity;touched.current=true;void removeOfflineDraft(localKey).catch(()=>{});}
+      if(confirmedStop.current!==identity||initial==="sent")setStatus(initial);
+      return;
     }
     let cancelled=false;
     void readOfflineDraft(localKey).then(saved=>{
@@ -296,25 +328,30 @@ export function RouteSignature({onState,stop,initial,localKey,online=true}:Props
     pending.current=true;setBusy(true);setError("");
     let known=false;
     try{
-      if(fromPad)await closePad(signed);
+      if(fromPad)void closePad(signed);
       if(reviewKey.current!==quote.key||!navigator.onLine){
         setLiveQuote(null);setQuoteRetry(v=>v+1);
         setError("Podmienky sa zmenili pred odoslaním. Správu skontroluj a potvrď znova.");
         return;
       }
-      const r=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},cache:"no-store",body:JSON.stringify({
-        action:"confirm-send",stop:{date:stop.date,venue:stop.venue},delivered:Number(delivered),free:Number(free),
-        signature:signed,approval:true,proof:quote.proof,
-      })});
-      const p=await r.json();
+      const {r,p}=await withDeadline(18000,async signal=>{
+        const r=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},cache:"no-store",signal,body:JSON.stringify({
+          action:"confirm-send",stop:{date:stop.date,venue:stop.venue},delivered:Number(delivered),free:Number(free),
+          signature:signed,approval:true,proof:quote.proof,
+        })});
+        return {r,p:await r.json()};
+      });
       known=r.status>=400&&r.status<500;
       if(!r.ok||!isState(p.state)||p.state==="ready")throw Error(p.error||"Odoslanie sa nepodarilo overiť.");
-      known=true;setUnreachable(false);applyState(p.state);
+      setUnreachable(false);applyState(p.state);
     }catch(e){
       setLiveQuote(null);
       if(!known){
-        setCheckFirst(true);setUnreachable(true);
-        setError("Odoslanie sa nepodarilo overiť. Najprv skontroluj stav; nič sa znova neodošle automaticky.");
+        setCheckFirst(true);setChecking(true);
+        const state=await checkStatus(false);
+        setChecking(false);
+        if(!state||state==="ready")
+          setError("Odoslanie zatiaľ neviem potvrdiť. Najprv over stav, nič sa samo neodošle znova.");
       }else{
         setQuoteRetry(v=>v+1);
         setError(e instanceof Error?e.message:"Dodací list sa nepodarilo odoslať.");
@@ -393,7 +430,7 @@ export function RouteSignature({onState,stop,initial,localKey,online=true}:Props
     {editing&&local==="saving"&&<p role="status" className="text-sm">Ukladám podpis v tomto telefóne…</p>}
     {editing&&local==="saved"&&<p role="status" className="text-sm font-bold text-[#153b2c]">Podpis je uložený v tomto telefóne.</p>}
     {editing&&local==="error"&&<p role="alert" className="text-sm text-red-700">{ink?"Podpis sa v telefóne nepodarilo uložiť. Nezatváraj Rozvoz, kým nepríde signál.":"Uložený podpis sa v telefóne nepodarilo odstrániť."}</p>}
-    {editing&&checkFirst&&<button type="button" className={secondary} disabled={!online} onClick={()=>void checkStatus()}>Overiť stav odoslania</button>}
+    {editing&&checkFirst&&<button type="button" className={secondary} disabled={!online||checking} onClick={()=>void verifyStatus()}>{checking?"Overujem stav…":"Overiť stav odoslania"}</button>}
     {ink&&editing&&changed&&<p role="status" className="rounded-lg bg-[#f3f8dc] p-2 text-sm">Počet v rozvoze sa zmenil. Pred odoslaním skontroluj, že podpis patrí k skutočne dodaným {delivered} ks. Zmena dodaných kusov vyžaduje nový podpis.</p>}
     {stop&&editing&&online&&quoteError&&<div className="space-y-2 text-sm">
       <p role="alert">{quoteError}</p>
@@ -442,7 +479,7 @@ export function RouteSignature({onState,stop,initial,localKey,online=true}:Props
     </>}
     {(status==="sending"||status==="review")&&<div className="space-y-2 text-sm">
       <p role="status">{status==="sending"?"E-mail sa odosiela.":"Stav e-mailu treba overiť. Ďalší sa neodošle."}</p>
-      <button type="button" className={secondary} disabled={!online} onClick={()=>void checkStatus()}>Overiť stav</button>
+      <button type="button" className={secondary} disabled={!online||checking} onClick={()=>void verifyStatus()}>{checking?"Overujem stav…":"Overiť stav"}</button>
     </div>}
   </div>;
 }
