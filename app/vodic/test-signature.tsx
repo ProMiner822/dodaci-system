@@ -40,7 +40,7 @@ export function RouteSignature({onState,stop,initial,localKey,online=true}:Props
   const [error,setError]=useState(""),[busy,setBusy]=useState(false);
   const canvas=useRef<HTMLCanvasElement>(null),active=useRef<number|null>(null);
   const dialog=useRef<HTMLDialogElement>(null),launch=useRef<HTMLButtonElement>(null);
-  const pending=useRef(false);
+  const pending=useRef(false),statusRead=useRef(false);
   const signedFor=useRef<string|null>(null);
   const identity=stop?JSON.stringify([stop.date,stop.venue]):"";
   const mountedFor=useRef(identity);
@@ -60,9 +60,12 @@ export function RouteSignature({onState,stop,initial,localKey,online=true}:Props
     if(value!=="ready")onState(value);
   }
   async function checkStatus(allowReady=true,showError=allowReady){
+    if(statusRead.current)return null;
+    statusRead.current=true;
     try{
-      const p=await withDeadline(4500,async signal=>{
-        const r=await fetch(endpoint,{cache:"no-store",signal});
+      const p=await withDeadline(6500,async signal=>{
+        const url=stop&&!allowReady?endpoint+"&status=1":endpoint;
+        const r=await fetch(url,{cache:"no-store",signal});
         const data=await r.json();
         if(!r.ok||!isState(data.state))throw Error(data.error||"Stav sa nepodarilo overiť.");
         return data;
@@ -71,7 +74,8 @@ export function RouteSignature({onState,stop,initial,localKey,online=true}:Props
       // A quick read can still say ready while the original request is
       // arriving. Don't re-enable sending on an automatic check.
       if(p.state==="ready"&&!allowReady)return "ready" as const;
-      setError("");applyState(p.state);setCheckFirst(false);
+      setError("");applyState(p.state);
+      setCheckFirst(false);
       if(!stop)setDraft(p.draft);
       else if(p.state==="ready"){
         setAllowFree(p.allowFree===true);setSeenOrdered(p.ordered);
@@ -83,31 +87,46 @@ export function RouteSignature({onState,stop,initial,localKey,online=true}:Props
           "Stav sa nepodarilo overiť. Skús to znova po pripojení.");
       }
       return null;
-    }
+    }finally{statusRead.current=false;}
   }
   async function verifyStatus(){
-    if(checking||pending.current)return;
+    if(checking||statusRead.current)return;
     setChecking(true);
-    try{await checkStatus(status!=="sending"&&status!=="review",true);}
+    try{await checkStatus(!pending.current&&status!=="sending"&&status!=="review",true);}
     finally{setChecking(false);}
   }
   useEffect(()=>{
-    if(!stop||status!=="sending"||!online)return;
-    // Read-only checks; never repeat the POST that sends the email.
-    let cancelled=false;
-    let timer:number;
+    if(!stop||status==="sent"||!(busy||checkFirst||status==="sending"||status==="review")||!online)return;
+    // The device can read confirmation even while Safari is waiting for the
+    // POST response. Returning to the installed app resumes a read, not a send.
+    let stopped=false;
+    let timer:number|undefined;
     let attempts=0;
     async function poll(){
-      if(cancelled)return;
+      if(stopped||document.visibilityState==="hidden"||!navigator.onLine)return;
       const result=await checkStatus(false);
-      if(!cancelled&&result!=="sent"&&result!=="review"&&++attempts<3)
-        timer=window.setTimeout(poll,4000);
+      if(!stopped&&!timer&&result!=="sent"&&result!=="review"&&++attempts<7)
+        schedule(4000);
     }
-    timer=window.setTimeout(poll,2000);
-    return ()=>{cancelled=true;window.clearTimeout(timer);};
+    function schedule(delay:number){
+      window.clearTimeout(timer);
+      timer=window.setTimeout(()=>{timer=undefined;void poll();},delay);
+    }
+    function resume(){
+      if(document.visibilityState==="hidden")return;
+      attempts=0;schedule(250);
+    }
+    document.addEventListener("visibilitychange",resume);
+    window.addEventListener("pageshow",resume);
+    if(status!=="review")schedule(1500);
+    return ()=>{
+      stopped=true;window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange",resume);
+      window.removeEventListener("pageshow",resume);
+    };
     // Each stop is mounted with its own key.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[identity,status,online]);
+  },[identity,status,online,busy,checkFirst]);
   function openSignature(){
     setSigning(true);
   }
@@ -334,7 +353,10 @@ export function RouteSignature({onState,stop,initial,localKey,online=true}:Props
         setError("Podmienky sa zmenili pred odoslaním. Správu skontroluj a potvrď znova.");
         return;
       }
-      const {r,p}=await withDeadline(18000,async signal=>{
+      // Stop offering a send immediately. A disconnect or timed-out response
+      // does not prove that the server failed to submit the already approved mail.
+      setCheckFirst(true);
+      const {r,p}=await withDeadline(24000,async signal=>{
         const r=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},cache:"no-store",signal,body:JSON.stringify({
           action:"confirm-send",stop:{date:stop.date,venue:stop.venue},delivered:Number(delivered),free:Number(free),
           signature:signed,approval:true,proof:quote.proof,
@@ -343,16 +365,14 @@ export function RouteSignature({onState,stop,initial,localKey,online=true}:Props
       });
       known=r.status>=400&&r.status<500;
       if(!r.ok||!isState(p.state)||p.state==="ready")throw Error(p.error||"Odoslanie sa nepodarilo overiť.");
-      setUnreachable(false);applyState(p.state);
+      setUnreachable(false);applyState(p.state);setCheckFirst(false);
     }catch(e){
+      if(confirmedStop.current===identity)return;
       setLiveQuote(null);
-      if(!known){
-        setCheckFirst(true);setChecking(true);
-        const state=await checkStatus(false);
-        setChecking(false);
-        if(!state||state==="ready")
-          setError("Odoslanie zatiaľ neviem potvrdiť. Najprv over stav, nič sa samo neodošle znova.");
-      }else{
+      // An unknown outcome leaves the check-first latch in place. If a
+      // parallel read already reported a server state, do not overwrite it.
+      if(known){
+        setCheckFirst(false);
         setQuoteRetry(v=>v+1);
         setError(e instanceof Error?e.message:"Dodací list sa nepodarilo odoslať.");
       }
@@ -405,11 +425,8 @@ export function RouteSignature({onState,stop,initial,localKey,online=true}:Props
       <div className="space-y-2">
         <h3 id={label} className="font-semibold">{stop?"Podpis prevzatia":"Skúšobný podpis"}</h3>
         {stop&&quoteReady&&quote&&<div className="space-y-1 rounded-lg bg-white p-2 text-xs">
-          <p className="break-all"><strong>Komu:</strong> {quote.draft.to} (bez kópie)</p>
-          <p><strong>{quote.draft.body?.customer}</strong> · Počet kusov: {quote.draft.body?.count} · <strong>{quote.draft.body?.total}</strong></p>
-          <p className="break-all"><strong>Dodací list:</strong> {quote.draft.body?.number}</p>
-          <p><strong>Predmet:</strong> {quote.draft.subject}</p>
-          <p className="break-all"><strong>Príloha:</strong> {quote.draft.filename}</p>
+          <p className="break-all"><strong>Komu:</strong> {quote.draft.to}</p>
+          <p>Dodací list <strong>{quote.draft.body?.number}</strong> · {quote.draft.body?.count} ks · <strong>{quote.draft.body?.total}</strong></p>
         </div>}
         <canvas ref={canvas} aria-labelledby={label} width="900" height="300"
           className={`block ${stop&&quoteReady?"h-[clamp(62px,21dvh,130px)]":"h-[clamp(72px,31dvh,180px)]"} w-full touch-none select-none overscroll-none rounded-lg border border-dashed border-[#adc3b6] bg-white`}
@@ -430,26 +447,23 @@ export function RouteSignature({onState,stop,initial,localKey,online=true}:Props
     {editing&&local==="saving"&&<p role="status" className="text-sm">Ukladám podpis v tomto telefóne…</p>}
     {editing&&local==="saved"&&<p role="status" className="text-sm font-bold text-[#153b2c]">Podpis je uložený v tomto telefóne.</p>}
     {editing&&local==="error"&&<p role="alert" className="text-sm text-red-700">{ink?"Podpis sa v telefóne nepodarilo uložiť. Nezatváraj Rozvoz, kým nepríde signál.":"Uložený podpis sa v telefóne nepodarilo odstrániť."}</p>}
-    {editing&&checkFirst&&<button type="button" className={secondary} disabled={!online||checking} onClick={()=>void verifyStatus()}>{checking?"Overujem stav…":"Overiť stav odoslania"}</button>}
+    {editing&&checkFirst&&<div className="space-y-2 text-sm">
+      <p role="status">{busy?"Overujem odoslanie dodacieho listu…":
+        "Odoslanie zatiaľ nie je potvrdené. Pred ďalším odoslaním over stav."}</p>
+      <button type="button" className={secondary} disabled={!online||checking} onClick={()=>void verifyStatus()}>{checking?"Overujem stav…":"Overiť stav odoslania"}</button>
+    </div>}
     {ink&&editing&&changed&&<p role="status" className="rounded-lg bg-[#f3f8dc] p-2 text-sm">Počet v rozvoze sa zmenil. Pred odoslaním skontroluj, že podpis patrí k skutočne dodaným {delivered} ks. Zmena dodaných kusov vyžaduje nový podpis.</p>}
     {stop&&editing&&online&&quoteError&&<div className="space-y-2 text-sm">
       <p role="alert">{quoteError}</p>
       <button type="button" className={secondary} disabled={busy} onClick={()=>setQuoteRetry(v=>v+1)}>Obnoviť návrh</button>
     </div>}
     {stop&&editing&&quoteKey&&!quote&&!quoteError&&<p role="status" className="text-sm">Načítavam návrh správy…</p>}
-    {stop&&editing&&quote&&<section aria-label="Návrh e-mailu" className="space-y-2 rounded-lg border border-[#d7e4dc] bg-white p-3 text-sm">
-      <p className="break-all"><strong>Komu:</strong> {quote.draft.to} (bez kópie)</p>
-      <p className="break-all"><strong>Od:</strong> {quote.draft.from}</p>
-      <p><strong>Predmet:</strong> {quote.draft.subject}</p>
-      <p>Dobrý deň,</p>
-      <p>v prílohe posielame dodací list <strong>{quote.draft.body?.number}</strong>.</p>
-      <p>Odberateľ: {quote.draft.body?.customer}</p>
-      <p>Počet kusov: {quote.draft.body?.count}</p>
-      <p>Suma spolu: <strong>{quote.draft.body?.total}</strong></p>
-      <p className="break-all"><strong>Príloha:</strong> {quote.draft.filename}</p>
+    {stop&&editing&&quote&&<section aria-label="Odoslanie dodacieho listu" className="space-y-2 rounded-lg border border-[#d7e4dc] bg-white p-3 text-sm">
+      <p className="break-all"><strong>Komu:</strong> {quote.draft.to}</p>
+      <p>Dodací list <strong>{quote.draft.body?.number}</strong> · {quote.draft.body?.count} ks · <strong>{quote.draft.body?.total}</strong></p>
       {ink&&!signing&&<button type="button" className={primary}
         disabled={!quoteReady||busy||drawing||signedFor.current!==identity}
-        onClick={()=>void sendLive()}>{busy?"Odosielam…":"Potvrdiť a odoslať"}</button>}
+        onClick={()=>void sendLive()}>Potvrdiť a odoslať</button>}
     </section>}
     {!stop&&ink&&editing&&<>
       <div className="flex flex-wrap gap-2">

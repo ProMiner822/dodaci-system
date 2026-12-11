@@ -52,6 +52,16 @@ async function eligibleCompany(venue:string,date:string,separate=false){
     throw new LiveNoteError("Dodací list už je v pôvodnom archíve. Ďalší sa neodošle.");
   return {...c,email:e.data};
 }
+// Read just the current delivery state. SMTP confirmation may arrive while
+// the POST body is stalled, and reading status must not depend on route,
+// recipient, or SMTP availability. This path never writes or sends a note.
+export async function liveStatus(selection:Selection){
+  if(selection.date!==driverToday())throw new LiveNoteError("Stav tejto jazdy už nie je dostupný.");
+  const snapshot=await readRouteRecord(selection.date,selection.venue);
+  if(snapshot?.value.venue&&snapshot.value.venue!==selection.venue)
+    throw new LiveNoteError("Vyber platnú zastávku.",404);
+  return {state:routeState(snapshot?.value)};
+}
 export async function liveDetails(selection:Selection){
   const {stop,snapshot}=await activeStop(selection),state=routeState(snapshot?.value);
   if(state!=="ready")return {state};

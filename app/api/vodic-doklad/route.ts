@@ -4,7 +4,7 @@ import { calculateDeliveryPrices } from "@/lib/calculations";
 import { driverToday } from "@/lib/driver-route";
 import { portalCookie, portalSession } from "@/lib/driver-portal";
 import { generateDeliveryPDF } from "@/lib/pdf";
-import { LiveNoteError, liveDetails, liveDraft, liveSelection, sendLiveNote, signedLivePdf } from "@/lib/driver-live-note";
+import { LiveNoteError, liveDetails, liveDraft, liveSelection, liveStatus, sendLiveNote, signedLivePdf } from "@/lib/driver-live-note";
 import { cubiconTestMail, sendPortalCubiconTest, testMailStatus } from "@/lib/driver-test-mail";
 
 export const runtime="nodejs";
@@ -66,7 +66,7 @@ export async function GET(r:NextRequest){
         const stream=await signedLivePdf(stop.data);
         return new Response(stream,{headers:{...secureHeaders,"Content-Type":"application/pdf","Content-Disposition":'inline; filename="dodaci-list.pdf"'}});
       }
-      return reply(await liveDetails(stop.data));
+      return reply(await (q.get("status")==="1"?liveStatus(stop.data):liveDetails(stop.data)));
     }catch(e){return liveFailure(e);}
   }
   try{
