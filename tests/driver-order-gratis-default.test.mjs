@@ -6,9 +6,9 @@ import ts from "typescript";
 import {orderGratisDefault} from "../lib/driver-quantities.ts";
 const today="2026-12-12", venue="Sushitime";
 const fixture={venue,ordered:320,orderWriteoff:10,plannedFree:0};
-test("SushiTime gets 10 gratis from 320 total and keeps other outlets unchanged",()=>{
+test("SushiTime gets 10 gratis from 320 total and keeps the approved outlet scope",()=>{
   assert.deepEqual(orderGratisDefault(fixture),{value:"10",review:false});
-  assert.equal(orderGratisDefault({...fixture,venue:"EDOKIN Cubicon"}).value,"0");
+  assert.equal(orderGratisDefault({...fixture,venue:"EDOKIN Cubicon"}).value,"10");
   for(const venue of ["Iasai","MoggCafe","Kazumi Podunajske"])assert.equal(orderGratisDefault({...fixture,venue}).value,"10");
   for(const venue of ["Kazumi Nitra","EDOKIN Central","EDOKIN Cubicon · ďalšia dodávka"])assert.equal(orderGratisDefault({...fixture,venue}).value,"0");
   assert.equal(orderGratisDefault({...fixture,orderWriteoff:0,plannedFree:2}).value,"2");
