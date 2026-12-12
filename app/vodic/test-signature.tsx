@@ -1,10 +1,9 @@
 "use client";
 import {useCallback,useEffect,useId,useLayoutEffect,useRef,useState} from "react";
 import type {PointerEvent} from "react";
-import {driverAllowsFree} from "@/lib/driver-quantities";
+import {driverAllowsFree,orderGratisDefault} from "@/lib/driver-quantities";
 import {readOfflineDraft,removeOfflineDraft,saveOfflineDraft} from "./offline-drafts";
 import {withDeadline} from "./request-deadline";
-import {orderGratisDefault} from "./order-gratis-default";
 type Draft={to:string;from:string;subject:string;filename:string;text?:string;body?:{number:string;customer:string;count:string;total:string}};
 type State="ready"|"sending"|"sent"|"review";
 type LiveQuote={key:string;draft:Draft;proof:string};

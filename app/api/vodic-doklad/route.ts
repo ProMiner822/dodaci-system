@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { orderGratisDefault } from "@/app/vodic/order-gratis-default";
 import { calculateDeliveryPrices } from "@/lib/calculations";
 import { driverToday } from "@/lib/driver-route";
 import { portalCookie, portalSession } from "@/lib/driver-portal";
@@ -58,21 +57,6 @@ function validPng(data:string){
 }
 export async function GET(r:NextRequest){
   const q=new URL(r.url).searchParams;
-  if(q.get("cubicon-writeoff-test")==="1"){
-    try{
-      if((await session(r))?.role!=="owner")return error("Skúška je len pre správcu.",403);
-      const venue="EDOKIN Cubicon",ordered=30,orderWriteoff=10,priceWithVat=1.9;
-      const freeQuantity=Number(orderGratisDefault({venue,ordered,orderWriteoff}).value);
-      const quantity=ordered-freeQuantity;
-      const pdf=await generateDeliveryPDF({
-        deliveryNumber:"TEST-CUBICON-ODPIS",date:driverToday(),customerName:venue,
-        customerEmail:"",address:"Staré Grunty 24, Bratislava",ico:"",icdph:"",
-        quantity,freeQuantity,priceWithVat,signatureData:"",signatureDate:"",
-        ...calculateDeliveryPrices(quantity,priceWithVat),
-      });
-      return new Response(Buffer.from(pdf),{headers:{...secureHeaders,"Content-Type":"application/pdf","Content-Disposition":'inline; filename="TEST-Cubicon-odpis.pdf"'}});
-    }catch{return error("Skúšobný dodací list sa nepodarilo pripraviť.",503);}
-  }
   if(q.has("date")||q.has("venue")){
     try{
       if(!await session(r))return error("Prihlás sa do rozvozu.",403);
