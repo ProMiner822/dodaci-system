@@ -344,7 +344,7 @@ export default function DriverPortal(){
               {closed&&date===day()&&!!stops.length&&route?.rideStartedAt===undefined&&
                 <p className="text-sm text-[#415b4d]">Začiatok jazdy sa nepodarilo overiť. Trasu môžeš naďalej používať.</p>}
               <StopList key={"stops|"+user.name+"|"+date} stops={stops} progress={progress} controls={s=>closed&&date===day()?<RouteSignature
-                key={user.name+"|"+date+"|"+s.venue} stop={{date,venue:s.venue,ordered:s.qty,plannedFree:s.extraFree??0}} initial={progress?.[s.venue]}
+                key={user.name+"|"+date+"|"+s.venue} stop={{date,venue:s.venue,ordered:s.qty,plannedFree:s.extraFree??0,orderWriteoff:s.orderWriteoff}} initial={progress?.[s.venue]}
                 localKey={signatureKey(user.name,date,s.venue)} online={online}
                 onSendStarted={()=>setSendWatch(previous=>{
                   const venues=previous?.date===date&&previous.account===user.name?previous.venues:[];

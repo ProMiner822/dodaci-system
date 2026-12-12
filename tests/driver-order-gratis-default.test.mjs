@@ -1,0 +1,64 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {createRequire} from "node:module";
+import {readFileSync} from "node:fs";
+import ts from "typescript";
+import {orderGratisDefault} from "../app/vodic/order-gratis-default.ts";
+const today="2026-12-12", venue="EDOKIN Cubicon";
+const fixture={venue,ordered:320,orderWriteoff:10,plannedFree:0};
+test("Cubicon gets 10 gratis from 320 total and keeps other outlets unchanged",()=>{
+  assert.deepEqual(orderGratisDefault(fixture),{value:"10",review:false});
+  assert.equal(orderGratisDefault({...fixture,venue:"SushiTime"}).value,"0");
+  assert.equal(orderGratisDefault({...fixture,orderWriteoff:0,plannedFree:2}).value,"2");
+  assert.equal(orderGratisDefault(undefined).value,"0");
+});
+test("conflicting amounts and excess write-off require a driver decision",()=>{
+  assert.deepEqual(orderGratisDefault({...fixture,plannedFree:2}),{value:"",review:true});
+  assert.deepEqual(orderGratisDefault({...fixture,ordered:5}),{value:"",review:true});
+});
+const stub=(source)=>({source});
+const absolute=(s)=>new URL(s,import.meta.url).href;
+const modules=new Map([
+  ["./calculations",absolute("../lib/calculations.ts")],
+  ["./constants",absolute("../lib/constants.ts")],
+  ["./driver-quantities",absolute("../lib/driver-quantities.ts")],
+  ["./driver-note-email",absolute("../lib/driver-note-email.ts")],
+  ["./sanitize",absolute("../lib/sanitize.ts")],
+  ["./driver-route",stub('export const driverToday=()=> "2026-12-12"; export const fetchDriverRoute=async()=>({closed:true,stops:[{venue:"EDOKIN Cubicon",qty:320,orderWriteoff:10}]});')],
+  ["./formatting",absolute("../lib/formatting.ts")],
+  ["./pdf",stub('export const generateDeliveryPDF=()=>{throw Error("unexpected PDF write");}')],
+  ["./storage",stub('export const getCompanies=async()=>[{name:"EDOKIN Cubicon",address:"Test 1",ico:"12345678",email:"fixture@example.invalid",priceWithVat:1.85}];')],
+  ["./driver-route-records",stub('export const readRouteRecord=async()=>null, routeState=()=>"ready", extraQty=()=>0, extraFree=()=>0, normalizeVenue=v=>v.toLowerCase(), receiptPath=()=>{}, supplementalCubicon="", supplementalCubiconBase="", venueKey=()=>"0123456789abcdef"; export const legacyReceipts=async()=>new Map(); export const writeRouteRecord=()=>{throw Error("unexpected write");}; export class DriverRouteError extends Error{}')],
+]);
+const require=createRequire(import.meta.url),cache=new Map();
+function sourceFile(url){
+  if(cache.has(url))return cache.get(url);
+  const compiled=ts.transpileModule(readFileSync(new URL(url),"utf8"),
+    {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+  const exports={};
+  cache.set(url,exports);
+  const resolveModule=(id)=>{
+    if(!modules.has(id))return require(id);
+    const target=modules.get(id);
+    if(typeof target==="string")return sourceFile(target);
+    const values=target.source.replace(/export /g,"");
+    const keys={
+      "./driver-route":["driverToday","fetchDriverRoute"],"./pdf":["generateDeliveryPDF"],"./storage":["getCompanies"],
+      "./driver-route-records":["readRouteRecord","routeState","extraQty","extraFree","normalizeVenue","receiptPath","supplementalCubicon","supplementalCubiconBase","venueKey","legacyReceipts","writeRouteRecord","DriverRouteError"],
+    }[id];
+    return new Function(values+"; return {"+[...new Set(keys)].filter(k=>k!=="v").map(k=>k+":typeof "+k+"===\"undefined\"?undefined:"+k).join(",")+"};")();
+  };
+  new Function("require","exports",compiled)(resolveModule,exports);
+  return exports;
+}
+const {liveDraft}=sourceFile(absolute("../lib/driver-live-note.ts"));
+process.env.GMAIL_USER="fixture@example.invalid";
+process.env.GMAIL_APP_PASSWORD="fake-unsupported";
+process.env.JWT_SECRET="not-a-production-secret";
+test("the existing draft receives 320 total and makes the PDF data 310 paid, 10 free and 573.50",async()=>{
+  const ready=await liveDraft({date:today,venue},fixture.ordered,Number(orderGratisDefault(fixture).value),"");
+  assert.equal(ready.data.quantity,310);
+  assert.equal(ready.data.freeQuantity,10);
+  assert.equal(ready.data.totalWithVat,573.5);
+  assert.equal(ready.draft.body.count,"320 (z toho 10 ks grátis)");
+});

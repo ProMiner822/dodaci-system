@@ -4,6 +4,7 @@ import type {PointerEvent} from "react";
 import {driverAllowsFree} from "@/lib/driver-quantities";
 import {readOfflineDraft,removeOfflineDraft,saveOfflineDraft} from "./offline-drafts";
 import {withDeadline} from "./request-deadline";
+import {orderGratisDefault} from "./order-gratis-default";
 type Draft={to:string;from:string;subject:string;filename:string;text?:string;body?:{number:string;customer:string;count:string;total:string}};
 type State="ready"|"sending"|"sent"|"review";
 type LiveQuote={key:string;draft:Draft;proof:string};
@@ -17,7 +18,7 @@ function isLiveDraft(d:unknown):d is Draft{
 const path="/api/vodic-doklad";
 const primary="rounded-lg bg-[#153b2c] px-4 py-2 font-semibold text-white disabled:opacity-50";
 const secondary="rounded-lg border border-[#adc3b6] px-3 py-2 text-sm font-semibold disabled:opacity-50";
-type Stop={date:string;venue:string;ordered:number;plannedFree?:number};
+type Stop={date:string;venue:string;ordered:number;plannedFree?:number;orderWriteoff?:number};
 type Props={onState:(status:State)=>void;onSendStarted?:()=>void;onSendRejected?:()=>void;stop?:Stop;initial?:State;localKey?:string;online?:boolean};
 const point=(c:HTMLCanvasElement,x:number,y:number)=>{
   const r=c.getBoundingClientRect();
@@ -26,7 +27,7 @@ const point=(c:HTMLCanvasElement,x:number,y:number)=>{
 export function RouteSignature({onState,onSendStarted,onSendRejected,stop,initial,localKey,online=true}:Props){
   const [signing,setSigning]=useState(false),[ink,setInk]=useState(false),[drawing,setDrawing]=useState(false);
   const [draft,setDraft]=useState<Draft|null>(null),[status,setStatus]=useState<State|null>(initial??null);
-  const [delivered,setDelivered]=useState(String(stop?.ordered??0)),[free,setFree]=useState(String(stop?.plannedFree??0));
+  const [delivered,setDelivered]=useState(String(stop?.ordered??0)),[free,setFree]=useState(orderGratisDefault(stop).value);
   const [allowFree,setAllowFree]=useState(()=>!!stop&&driverAllowsFree(stop.venue));
   const [liveQuote,setLiveQuote]=useState<LiveQuote|null>(null),[draftFailure,setDraftFailure]=useState<{key:string;message:string}|null>(null);
   const [quoteRetry,setQuoteRetry]=useState(0);
@@ -143,7 +144,7 @@ export function RouteSignature({onState,onSendStarted,onSendRejected,stop,initia
     mountedFor.current=identity;confirmedStop.current=null;touched.current=false;originalSignature.current=null;signedFor.current=null;writeSerial.current++;
     setInk(false);setSigning(false);setDrawing(false);setSignedOrdered(null);setLocal(null);setCheckFirst(false);
     setStatus(initial??null);setAllowFree(!!stop&&driverAllowsFree(stop.venue));
-    setSeenOrdered(stop?.ordered??0);setDelivered(String(stop?.ordered??0));setFree(String(stop?.plannedFree??0));
+    setSeenOrdered(stop?.ordered??0);setDelivered(String(stop?.ordered??0));setFree(orderGratisDefault(stop).value);
     setLiveQuote(null);setDraftFailure(null);setUnreachable(false);setError("");
     // The queue normally keys this component by stop, but also discard stale ink if a parent reuses it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -182,8 +183,8 @@ export function RouteSignature({onState,onSendStarted,onSendRejected,stop,initia
   useEffect(()=>{
     if(!stop||touched.current)return;
     setSeenOrdered(stop.ordered);setDelivered(String(stop.ordered));
-    setFree(String(stop.plannedFree??0));
-  },[stop?.ordered,stop?.plannedFree]); // eslint-disable-line react-hooks/exhaustive-deps
+    setFree(orderGratisDefault(stop).value);
+  },[stop?.ordered,stop?.plannedFree,stop?.orderWriteoff]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(()=>{
     if(!preview)return;
     return ()=>URL.revokeObjectURL(preview);
@@ -433,6 +434,7 @@ export function RouteSignature({onState,onSendStarted,onSendRejected,stop,initia
       {allowFree&&<label className="grid gap-1 font-semibold">Z toho grátis
         <input className="w-28 rounded-lg border border-[#adc3b6] bg-white px-3 py-2 text-base" value={free} inputMode="numeric" disabled={busy} onChange={e=>adjust(delivered,e.target.value)} />
       </label>}
+      {allowFree&&orderGratisDefault(stop).review&&<p className="w-full text-amber-900">Odpis z objednávky: {stop?.orderWriteoff} ks{(stop?.plannedFree??0)>0?" · grátis z doobjednávky: "+stop?.plannedFree+" ks":""}. Skontroluj a zadaj, koľko kusov je spolu grátis.</p>}
       {allowFree&&Number(free)>0&&validQty&&<p className="w-full">{Number(delivered)-Number(free)} ks platených, {free} ks grátis.</p>}
     </div>}
     {editing&&<button ref={launch} type="button" disabled={busy||(!!stop&&!validQty)} className={primary} onClick={()=>void openSignature()}>{ink?"Upraviť podpis":"Podpísať dodací list"}</button>}
