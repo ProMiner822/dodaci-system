@@ -343,7 +343,7 @@ export default function DriverPortal(){
                 <p className="text-sm font-semibold text-[#415b4d]">Jazda začala o {rideTime.format(route.rideStartedAt)}.</p>}
               {closed&&date===day()&&!!stops.length&&route?.rideStartedAt===undefined&&
                 <p className="text-sm text-[#415b4d]">Začiatok jazdy sa nepodarilo overiť. Trasu môžeš naďalej používať.</p>}
-              <StopList key={user.name+"|"+date} stops={stops} progress={progress} controls={s=>closed&&date===day()?<RouteSignature
+              <StopList key={"stops|"+user.name+"|"+date} stops={stops} progress={progress} controls={s=>closed&&date===day()?<RouteSignature
                 key={user.name+"|"+date+"|"+s.venue} stop={{date,venue:s.venue,ordered:s.qty,plannedFree:s.extraFree??0}} initial={progress?.[s.venue]}
                 localKey={signatureKey(user.name,date,s.venue)} online={online}
                 onSendStarted={()=>setSendWatch(previous=>{
@@ -354,7 +354,7 @@ export default function DriverPortal(){
                   {...previous,venues:previous.venues.filter(venue=>venue!==s.venue)}:previous)}
                 onState={state=>{if(state!=="ready")setRoute(previous=>previous?.date!==date||previous.progress?.[s.venue]==="sent"?previous:
                   {...previous,progress:{...previous.progress,[s.venue]:state}});}} />:null} />
-              {closed&&date===day()&&stops.length>0&&<FinishCheck key={user.name+"|"+date} date={date} account={user.name}
+              {closed&&date===day()&&stops.length>0&&<FinishCheck key={"finish|"+user.name+"|"+date} date={date} account={user.name}
                 stops={stops} progress={progress} online={online} />}
               </>}
               {addonNotice?.date===date&&<p role="status" className="rounded-lg bg-[#edf5ed] p-3 text-sm font-semibold">
