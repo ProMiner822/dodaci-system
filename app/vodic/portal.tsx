@@ -16,7 +16,7 @@ import { DriverNotifications } from "./driver-notifications";
 import { withDeadline } from "./request-deadline";
 import { pendingConfirmationVenues,reconcileConfirmedRoute,type RouteProgress } from "./route-progress-sync";
 type Session={name:string;role:"owner"|"driver"};
-type Stop={venue:string;address:string;qty:number;extraQty?:number;extraFree?:number};
+type Stop={venue:string;address:string;qty:number;orderWriteoff?:number;extraQty?:number;extraFree?:number};
 type Progress=RouteProgress;
 type RouteSnapshot={date:string;stops:Stop[];closed:boolean;progress:Progress|null;orders:number|undefined;rideStartedAt?:number|null};
 const emptyStops:Stop[]=[];
@@ -104,6 +104,7 @@ export function StopList({stops,test=false,progress,controls}:{stops:Stop[];test
         {visited.has(s.venue)&&<div className="space-y-1 border-t border-[#d7e4dc] bg-[#edf5ed] p-3 text-sm">
           {s.address&&<p>{s.address}</p>}<p className="font-semibold">{qtyText(s.qty)}</p>
           {!!s.extraQty&&<p className="font-semibold">Doobjednané: +{s.extraQty} ks <span className="font-normal">· Pôvodne {s.qty-s.extraQty} ks</span></p>}
+          {!!s.orderWriteoff&&<p>Odpis z objednávky: {s.orderWriteoff} ks</p>}
           {!!s.extraFree&&<p>Z toho grátis: {s.extraFree} ks</p>}
           {controls?.(s)}
         </div>}

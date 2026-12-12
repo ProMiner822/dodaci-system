@@ -38,6 +38,7 @@ export function RouteSignature({onState,onSendStarted,onSendRejected,stop,initia
   const label=useId();
   const [preview,setPreview]=useState(""),[approval,setApproval]=useState(false);
   const [error,setError]=useState(""),[busy,setBusy]=useState(false);
+  const editing=!stop||initial!=="sent"&&(status===null||status==="ready");
   const canvas=useRef<HTMLCanvasElement>(null),active=useRef<number|null>(null);
   const dialog=useRef<HTMLDialogElement>(null),launch=useRef<HTMLButtonElement>(null);
   const pending=useRef(false),statusRead=useRef(false);
@@ -96,7 +97,7 @@ export function RouteSignature({onState,onSendStarted,onSendRejected,stop,initia
     finally{setChecking(false);}
   }
   useEffect(()=>{
-    if(!stop||status==="sent"||!(busy||checkFirst||status==="sending"||status==="review")||!online)return;
+    if(!stop||initial==="sent"||status==="sent"||!(signing||busy||checkFirst||status==="sending"||status==="review")||!online)return;
     // The device can read confirmation even while Safari is waiting for the
     // POST response. Returning to the installed app resumes a read, not a send.
     let stopped=false;
@@ -105,8 +106,8 @@ export function RouteSignature({onState,onSendStarted,onSendRejected,stop,initia
     async function poll(){
       if(stopped||document.visibilityState==="hidden"||!navigator.onLine)return;
       const result=await checkStatus(false);
-      if(!stopped&&!timer&&result!=="sent"&&result!=="review"&&++attempts<7)
-        schedule(4000);
+      if(!stopped&&!timer&&result!=="sent"&&result!=="review"&&(signing||++attempts<7))
+        schedule(signing?6000:4000);
     }
     function schedule(delay:number){
       window.clearTimeout(timer);
@@ -126,9 +127,10 @@ export function RouteSignature({onState,onSendStarted,onSendRejected,stop,initia
     };
     // Each stop is mounted with its own key.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[identity,status,online,busy,checkFirst]);
+  },[identity,status,initial,online,signing,busy,checkFirst]);
   function openSignature(){
-    setSigning(true);
+    if(stop&&(initial==="sent"||confirmedStop.current===identity))return;
+    setError("");setSigning(true);
   }
   useEffect(()=>{
     // This GET never generates a document or sends email.
@@ -147,12 +149,16 @@ export function RouteSignature({onState,onSendStarted,onSendRejected,stop,initia
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[identity]);
   useEffect(()=>{
-    if(!localKey)return;
     if(initial&&initial!=="ready"){
-      if(initial==="sent"){confirmedStop.current=identity;touched.current=true;void removeOfflineDraft(localKey).catch(()=>{});}
+      if(initial==="sent"){
+        confirmedStop.current=identity;touched.current=true;
+        writeSerial.current++;setLocal(null);setSigning(false);setError("");
+        if(localKey)void removeOfflineDraft(localKey).catch(()=>{});
+      }
       if(confirmedStop.current!==identity||initial==="sent")setStatus(initial);
       return;
     }
+    if(!localKey)return;
     let cancelled=false;
     void readOfflineDraft(localKey).then(saved=>{
       if(!saved||cancelled||touched.current)return;
@@ -196,7 +202,7 @@ export function RouteSignature({onState,onSendStarted,onSendRejected,stop,initia
   // Keep the entire page fixed for the duration of the signature, including
   // iOS Safari's edge bounce. Lock before opening, then restore the exact offset.
   useLayoutEffect(()=>{
-    if(!signing||!canvas.current||!dialog.current)return;
+    if(!signing||!editing||!canvas.current||!dialog.current)return;
     const pad=canvas.current,modal=dialog.current,button=launch.current;
     const html=document.documentElement,body=document.body;
     const x=window.scrollX,y=window.scrollY;
@@ -224,8 +230,9 @@ export function RouteSignature({onState,onSendStarted,onSendRejected,stop,initia
     pad.addEventListener("touchmove",move,options);
     pad.addEventListener("touchend",end);
     pad.addEventListener("touchcancel",end);
-    document.addEventListener("touchmove",block,{capture:true,passive:false});
-    document.addEventListener("wheel",block,{capture:true,passive:false});
+    const blockOutside=(e:Event)=>{if(!(e.target instanceof Node)||!modal.contains(e.target))block(e);};
+    document.addEventListener("touchmove",blockOutside,{capture:true,passive:false});
+    document.addEventListener("wheel",blockOutside,{capture:true,passive:false});
     Object.assign(html.style,{overflow:"hidden",overscrollBehavior:"none",scrollBehavior:"auto"});
     Object.assign(body.style,{position:"fixed",top:`-${y}px`,left:`-${x}px`,width:"100%",overflow:"hidden",overscrollBehavior:"none"});
     modal.showModal();
@@ -234,8 +241,8 @@ export function RouteSignature({onState,onSendStarted,onSendRejected,stop,initia
       pad.removeEventListener("touchmove",move);
       pad.removeEventListener("touchend",end);
       pad.removeEventListener("touchcancel",end);
-      document.removeEventListener("touchmove",block,true);
-      document.removeEventListener("wheel",block,true);
+      document.removeEventListener("touchmove",blockOutside,true);
+      document.removeEventListener("wheel",blockOutside,true);
       active.current=null;
       modal.close();
       body.style.cssText=oldBody;
@@ -243,7 +250,7 @@ export function RouteSignature({onState,onSendStarted,onSendRejected,stop,initia
       html.style.cssText=oldHtml;
       if(button?.isConnected)button.focus({preventScroll:true});
     };
-  },[signing,startStroke,extendStroke]);
+  },[signing,editing,startStroke,extendStroke]);
   function pointerStart(e:PointerEvent<HTMLCanvasElement>){
     if(e.pointerType==="touch"||!e.isPrimary||e.button!==0||active.current!==null)return;
     e.preventDefault();
@@ -299,7 +306,6 @@ export function RouteSignature({onState,onSendStarted,onSendRejected,stop,initia
   }
   const validQty=/^\d+$/.test(delivered)&&Number(delivered)>=1&&Number(delivered)<=100000
     &&/^\d+$/.test(free)&&Number(free)<=Number(delivered);
-  const editing=!stop||status===null||status==="ready";
   const quoteKey=stop&&editing&&validQty&&online&&!checkFirst?
     JSON.stringify([stop.date,stop.venue,Number(delivered),Number(free),stop.ordered,stop.plannedFree??0,quoteRetry]):"";
   const quote=liveQuote?.key===quoteKey?liveQuote:null;
@@ -341,9 +347,17 @@ export function RouteSignature({onState,onSendStarted,onSendRejected,stop,initia
   }
   const quoteReady=!!quote&&status==="ready"&&online&&!checkFirst;
   async function sendLive(fromPad=false){
-    if(!stop||!quote||!quoteReady||!navigator.onLine||pending.current||!ink||drawing||!validQty||
+    if(!stop||pending.current||initial==="sent"||confirmedStop.current===identity)return;
+    if(!navigator.onLine){
+      setError("Spojenie vypadlo. Podpis môžeš uložiť v telefóne. Pred ďalším odoslaním over stav po pripojení.");
+      return;
+    }
+    if(!quote||!quoteReady||!ink||drawing||!validQty||
       (fromPad?!signing:signing||signedFor.current!==identity))return;
-    const signed=signature();if(!signed)return;
+    let signed:string|null;
+    try{signed=signature();}
+    catch{signed=null;}
+    if(!signed){setError("Podpis sa nepodarilo spracovať. Skús ho vymazať a podpísať sa znova.");return;}
     pending.current=true;setBusy(true);setError("");
     let known=false;
     try{
@@ -423,7 +437,7 @@ export function RouteSignature({onState,onSendStarted,onSendRejected,stop,initia
     </div>}
     {editing&&<button ref={launch} type="button" disabled={busy||(!!stop&&!validQty)} className={primary} onClick={()=>void openSignature()}>{ink?"Upraviť podpis":"Podpísať dodací list"}</button>}
     <dialog ref={dialog} onCancel={e=>{e.preventDefault();void closePad();}} aria-labelledby={label}
-      className="fixed inset-0 m-auto max-h-none w-[calc(100%-1.5rem)] max-w-lg touch-none select-none overflow-hidden overscroll-none rounded-2xl border border-[#d7e4dc] bg-[#f3f8f3] p-3 text-[#172b25] backdrop:bg-[#11261f]/65">
+      className="fixed inset-0 m-auto max-h-[calc(100dvh-1.5rem)] w-[calc(100%-1.5rem)] max-w-lg select-none overflow-y-auto overscroll-none rounded-2xl border border-[#d7e4dc] bg-[#f3f8f3] p-3 text-[#172b25] backdrop:bg-[#11261f]/65">
       <div className="space-y-2">
         <h3 id={label} className="font-semibold">{stop?"Podpis prevzatia":"Skúšobný podpis"}</h3>
         {stop&&quoteReady&&quote&&<div className="space-y-1 rounded-lg bg-white p-2 text-xs">
@@ -443,6 +457,7 @@ export function RouteSignature({onState,onSendStarted,onSendRejected,stop,initia
           <button type="button" className={secondary} onClick={clear} disabled={busy}>Vymazať podpis</button>
           <button type="button" className={secondary} onClick={()=>void closePad()} disabled={busy}>Zavrieť</button>
         </div>
+        {signing&&error&&<p role="alert" className="text-sm text-red-700">{error}</p>}
       </div>
     </dialog>
     {editing&&(!online||unreachable)&&<p role="status" className="text-sm text-[#4b6155]">{!online?"Bez signálu. Podpis môžeš uložiť, na PDF a e-mail potrebuješ internet.":"Internetové spojenie sa nepodarilo overiť. Podpis môžeš uložiť v telefóne."}</p>}
@@ -488,7 +503,7 @@ export function RouteSignature({onState,onSendStarted,onSendRejected,stop,initia
         <button type="button" className={primary} disabled={!online||!approval||!preview||busy} onClick={()=>void submitDemo("send")}>{stop?"Odoslať dodací list":"Odoslať skúšobný e-mail"}</button>
       </section>}
     </>}
-    {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}
+    {!signing&&error&&<p role="alert" className="text-sm text-red-700">{error}</p>}
     {status==="sent"&&<>
       <p role="status" className="text-sm font-bold text-[#153b2c]">{stop?"Vybavené · dodací list odoslaný":"Skúšobný e-mail bol odoslaný."}</p>
       {stop&&<a href={endpoint+"&document=1"} target="_blank" rel="noopener" className={secondary}>Otvoriť odoslaný dodací list</a>}

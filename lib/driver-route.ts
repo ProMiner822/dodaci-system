@@ -10,7 +10,7 @@ const routeShape=z.object({
   closed:z.boolean(),
   cutoff:z.literal("06:00"),
   orderCount:z.number().int().min(0).optional(),
-  stops:z.array(z.object({venue:z.string().min(1).max(100),qty:z.number().int().min(1).max(200000)})).max(100),
+  stops:z.array(z.object({venue:z.string().min(1).max(100),qty:z.number().int().min(1).max(200000),orderWriteoff:z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional()})).max(100),
 }).strict();
 const tz="Europe/Bratislava";
 export const driverToday=()=>new Intl.DateTimeFormat("en-CA",{timeZone:tz}).format(new Date());
@@ -26,9 +26,16 @@ export async function fetchDriverRoute(date:string, request=fetch, companies=get
   if(!connector)throw Error("Driver order link missing");
   const privateKey=createPrivateKey({key:Buffer.from(connector.privateKey,"base64url"),type:"pkcs8",format:"der"});
   const stamp=String(Math.floor(Date.now()/1000));
-  const signature=sign("sha256",Buffer.from("v1\nGET\n"+path+"\n"+date+"\n"+stamp),{key:privateKey,dsaEncoding:"ieee-p1363"}).toString("hex");
-  const url=origin+path+"?date="+encodeURIComponent(date);
-  const r=await request(url,{headers:{"x-tropic-driver-timestamp":stamp,"x-tropic-driver-signature":signature,"x-tropic-driver-shape":"v2"},redirect:"error",cache:"no-store",signal:AbortSignal.timeout(8500)});
+  const url=origin+path+"?date="+encodeURIComponent(date),signal=AbortSignal.timeout(8500);
+  const read=(shape:"v2"|"v3")=>{
+    const version=shape==="v3"?"v3":"v1";
+    const signature=sign("sha256",Buffer.from(version+"\nGET\n"+path+"\n"+date+"\n"+stamp),{key:privateKey,dsaEncoding:"ieee-p1363"}).toString("hex");
+    return request(url,{headers:{"x-tropic-driver-timestamp":stamp,"x-tropic-driver-signature":signature,"x-tropic-driver-shape":shape},redirect:"error",cache:"no-store",signal});
+  };
+  let r=await read("v3");
+  // An older order connector does not recognize the v3 signature. Fall back
+  // only on that compatibility response; both requests are read-only.
+  if(r.status===404)r=await read("v2");
   if(!r.ok)throw Error("Driver order source unavailable");
   const result=routeShape.parse(await r.json());
   if(result.date!==date)throw Error("Wrong driver date");
@@ -41,5 +48,5 @@ export async function fetchDriverRoute(date:string, request=fetch, companies=get
       else if(byName.get(k)!==newAddress)byName.set(k,"");
     }
   }
-  return {...result,stops:result.stops.map(s=>({venue:s.venue,address:byName.get(normalize(s.venue))??"",qty:s.qty}))};
+  return {...result,stops:result.stops.map(s=>({venue:s.venue,address:byName.get(normalize(s.venue))??"",qty:s.qty,...(s.orderWriteoff===undefined?{}:{orderWriteoff:s.orderWriteoff})}))};
 }
