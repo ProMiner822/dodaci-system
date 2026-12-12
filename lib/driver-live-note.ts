@@ -3,7 +3,7 @@ import { BlobPreconditionFailedError, get, put } from "@vercel/blob";
 import nodemailer from "nodemailer";
 import { z } from "zod";
 import { calculateDeliveryPrices } from "./calculations";
-import { driverAllowsFree } from "./driver-quantities";
+import { driverAllowsFree, movedCubicon } from "./driver-quantities";
 import { driverToday, fetchDriverRoute } from "./driver-route";
 import { driverNoteEmail, renderDriverNoteEmail } from "./driver-note-email";
 import { formatDateSK } from "./formatting";
@@ -29,7 +29,13 @@ async function activeStop(selection:Selection){
   const base=hits.length===1&&hits[0].venue===selection.venue?hits[0]:null;
   if((hits.length&&!base)||(!base&&(!extra||record?.venue!==selection.venue)))
     throw new LiveNoteError("Táto prevádzka nie je jednoznačne v dnešnom rozvoze.",404);
-  const separate=selection.venue===supplementalCubicon&&record?.supplementOf===supplementalCubiconBase&&!base;
+  const moved=selection.venue===movedCubicon&&base?.movedDelivery===true;
+  if((selection.venue===movedCubicon||base?.movedDelivery)&&(!moved||extra))
+    throw new LiveNoteError("Presunutá dodávka nie je potvrdená.",404);
+  if(moved&&routeState((await readRouteRecord(selection.date,supplementalCubiconBase))?.value)!=="sent"&&
+      !(await legacyReceipts(selection.date)).has(normalize(supplementalCubiconBase)))
+    throw new LiveNoteError("Najprv over odoslanie pôvodného dodacieho listu.");
+  const separate=moved||(selection.venue===supplementalCubicon&&record?.supplementOf===supplementalCubiconBase&&!base);
   if((selection.venue===supplementalCubicon||record?.supplementOf)&&!separate)
     throw new LiveNoteError("Samostatná dodávka nie je potvrdená.",404);
   return {stop:{venue:selection.venue,qty:(base?.qty??0)+extra,plannedFree:extraFree(record),

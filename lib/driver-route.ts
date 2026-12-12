@@ -1,5 +1,6 @@
 import { createPrivateKey, sign } from "node:crypto";
 import { z } from "zod";
+import { movedCubicon } from "./driver-quantities";
 import { getCompanies } from "./storage";
 import { readDispatchConnector } from "./driver-portal";
 
@@ -10,7 +11,7 @@ const routeShape=z.object({
   closed:z.boolean(),
   cutoff:z.literal("06:00"),
   orderCount:z.number().int().min(0).optional(),
-  stops:z.array(z.object({venue:z.string().min(1).max(100),qty:z.number().int().min(1).max(200000),orderWriteoff:z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional()})).max(100),
+  stops:z.array(z.object({venue:z.string().min(1).max(100),qty:z.number().int().min(1).max(200000),orderWriteoff:z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),movedDelivery:z.literal(true).optional()})).max(100),
 }).strict();
 const tz="Europe/Bratislava";
 export const driverToday=()=>new Intl.DateTimeFormat("en-CA",{timeZone:tz}).format(new Date());
@@ -39,6 +40,7 @@ export async function fetchDriverRoute(date:string, request=fetch, companies=get
   if(!r.ok)throw Error("Driver order source unavailable");
   const result=routeShape.parse(await r.json());
   if(result.date!==date)throw Error("Wrong driver date");
+  if(result.stops.some(s=>s.movedDelivery&&(s.venue!==movedCubicon||date!=="2026-12-12"||s.qty!==10||s.orderWriteoff!==9)))throw Error("Invalid moved delivery");
   const registry=result.stops.length?await companies():[];
   const byName=new Map<string,string>();
   for(const company of registry){
@@ -48,5 +50,5 @@ export async function fetchDriverRoute(date:string, request=fetch, companies=get
       else if(byName.get(k)!==newAddress)byName.set(k,"");
     }
   }
-  return {...result,stops:result.stops.map(s=>({venue:s.venue,address:byName.get(normalize(s.venue))??"",qty:s.qty,...(s.orderWriteoff===undefined?{}:{orderWriteoff:s.orderWriteoff})}))};
+  return {...result,stops:result.stops.map(s=>({venue:s.venue,address:byName.get(normalize(s.movedDelivery?"EDOKIN Cubicon":s.venue))??"",qty:s.qty,...(s.movedDelivery?{movedDelivery:true as const}:{}),...(s.orderWriteoff===undefined?{}:{orderWriteoff:s.orderWriteoff})}))};
 }

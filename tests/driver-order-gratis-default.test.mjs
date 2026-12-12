@@ -26,11 +26,11 @@ const modules=new Map([
   ["./driver-quantities",absolute("../lib/driver-quantities.ts")],
   ["./driver-note-email",absolute("../lib/driver-note-email.ts")],
   ["./sanitize",absolute("../lib/sanitize.ts")],
-  ["./driver-route",stub('export const driverToday=()=> "2026-12-12"; export const fetchDriverRoute=async()=>({closed:true,stops:[{venue:"Sushitime",qty:320,orderWriteoff:10}]});')],
+  ["./driver-route",stub('export const driverToday=()=> "2026-12-12"; export const fetchDriverRoute=async()=>({closed:true,stops:[{venue:"Sushitime",qty:320,orderWriteoff:10},{venue:"EDOKIN Cubicon · samostatný presun",qty:10,orderWriteoff:9,movedDelivery:true}]});')],
   ["./formatting",absolute("../lib/formatting.ts")],
   ["./pdf",stub('export const generateDeliveryPDF=()=>{throw Error("unexpected PDF write");}')],
-  ["./storage",stub('export const getCompanies=async()=>[{name:"Sushitime",address:"Test 1",ico:"12345678",email:"fixture@example.invalid",priceWithVat:1.85}];')],
-  ["./driver-route-records",stub('export const readRouteRecord=async()=>null, routeState=()=>"ready", extraQty=()=>0, extraFree=()=>0, normalizeVenue=v=>v.toLowerCase(), receiptPath=()=>{}, supplementalCubicon="", supplementalCubiconBase="", venueKey=()=>"0123456789abcdef"; export const legacyReceipts=async()=>new Map(); export const writeRouteRecord=()=>{throw Error("unexpected write");}; export class DriverRouteError extends Error{}')],
+  ["./storage",stub('export const getCompanies=async()=>[{name:"Sushitime",address:"Test 1",ico:"12345678",email:"fixture@example.invalid",priceWithVat:1.85},{name:"EDOKIN Cubicon",address:"Test 2",ico:"87654321",email:"cubicon@example.invalid",priceWithVat:1.90}];')],
+  ["./driver-route-records",stub('export const readRouteRecord=async(_date,venue)=>venue==="EDOKIN Cubicon"?{value:{state:"sent"}}:null, routeState=r=>r?.state??"ready", extraQty=()=>0, extraFree=()=>0, normalizeVenue=v=>v.toLowerCase(), receiptPath=()=>{}, supplementalCubicon="", supplementalCubiconBase="EDOKIN Cubicon", venueKey=()=>"0123456789abcdef"; export const legacyReceipts=async()=>new Map(); export const writeRouteRecord=()=>{throw Error("unexpected write");}; export class DriverRouteError extends Error{}')],
 ]);
 const require=createRequire(import.meta.url),cache=new Map();
 function sourceFile(url){
@@ -63,4 +63,13 @@ test("the existing draft receives 320 total and makes the PDF data 310 paid, 10 
   assert.equal(ready.data.freeQuantity,10);
   assert.equal(ready.data.totalWithVat,573.5);
   assert.equal(ready.draft.body.count,"320 (z toho 10 ks grátis)");
+});
+
+test("moved Cubicon delivery uses the original company, 1 paid and 9 free, without writing or sending",async()=>{
+ const venue="EDOKIN Cubicon · samostatný presun",ordered=10,orderWriteoff=9;
+ const f=Number(orderGratisDefault({venue,ordered,orderWriteoff}).value);
+ const draft=await liveDraft({date:today,venue},ordered,f,"");
+ assert.equal(draft.data.quantity,1);assert.equal(draft.data.freeQuantity,9);
+ assert.equal(draft.data.totalWithVat,1.9);assert.equal(draft.data.customerName,"EDOKIN Cubicon");
+ assert.equal(draft.draft.body.count,"10 (z toho 9 ks grátis)");
 });

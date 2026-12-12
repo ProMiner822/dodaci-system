@@ -1,6 +1,7 @@
+export const movedCubicon="EDOKIN Cubicon · samostatný presun";
 const gratisVenues=new Set(["sushitime","iasai","moggcafe","kazumi podunajske","edokin cubicon"]);
 export function driverAllowsFree(venue:string){
-  return gratisVenues.has(venue.trim().toLocaleLowerCase("sk").normalize("NFD").replace(/\p{Diacritic}/gu,"").replace(/\s+/gu," "));
+  return venue===movedCubicon||gratisVenues.has(venue.trim().toLocaleLowerCase("sk").normalize("NFD").replace(/\p{Diacritic}/gu,"").replace(/\s+/gu," "));
 }
 
 type Stop={venue:string;ordered:number;plannedFree?:number;orderWriteoff?:number};

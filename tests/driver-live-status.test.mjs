@@ -9,7 +9,7 @@ globalThis.__deliveryStatusFixture={
 };
 const modules=new Map([
   ["./calculations",'export const calculateDeliveryPrices=()=>{throw Error("unexpected pricing");}'],
-  ["./driver-quantities",'export const driverAllowsFree=()=>{throw Error("unexpected quantities");}'],
+  ["./driver-quantities",'export const movedCubicon="EDOKIN Cubicon · samostatný presun"; export const driverAllowsFree=()=>{throw Error("unexpected quantities");}'],
   ["./driver-route",'export const driverToday=()=> "2026-12-11"; export const fetchDriverRoute=()=>{throw Error("unexpected route fetch");}'],
   ["./driver-note-email",'export const driverNoteEmail=()=>{throw Error("unexpected message");}; export const renderDriverNoteEmail=driverNoteEmail;'],
   ["./formatting",'export const formatDateSK=()=>{throw Error("unexpected formatting");}'],
