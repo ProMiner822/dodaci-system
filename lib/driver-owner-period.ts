@@ -1,3 +1,4 @@
+import {OWNER_PURCHASE_CENTS,ownerDocFinance} from "./driver-owner-finance";
 import {driverToday} from "./driver-route";
 import {normalizeVenue} from "./driver-route-records";
 import {readOwnerLedger} from "./driver-owner-ledger";
@@ -5,7 +6,7 @@ import type {LedgerDoc,LedgerIssue} from "./driver-owner-ledger";
 
 export type PeriodKind="week"|"month";
 type Range={from:string;to:string};
-type Totals={paid:number;free:number;delivered:number;grossCents:number;notes:number};
+type Totals={paid:number;free:number;delivered:number;grossCents:number;notes:number;netCents:number;vatCents:number;purchaseCents:number;marginCents:number;financeIssues:number};
 type Venue={name:string;current:Totals;previous:Totals;issues:number;previousIssues:number};
 const duration=86400000;
 const fmt=(d:Date)=>d.toISOString().slice(0,10);
@@ -15,9 +16,12 @@ const min=(a:string,b:string)=>a<b?a:b;
 function valid(date:string){
   return /^20\d\d-\d\d-\d\d$/.test(date)&&Number.isFinite(at(date).getTime())&&fmt(at(date))===date;
 }
-const totals=():Totals=>({paid:0,free:0,delivered:0,grossCents:0,notes:0});
+const totals=():Totals=>({paid:0,free:0,delivered:0,grossCents:0,notes:0,netCents:0,vatCents:0,purchaseCents:0,marginCents:0,financeIssues:0});
 function add(value:Totals,doc:LedgerDoc){
   value.paid+=doc.paid;value.free+=doc.free;value.delivered+=doc.paid+doc.free;value.grossCents+=doc.grossCents;value.notes++;
+  const f=ownerDocFinance(doc);
+  if(!f){value.financeIssues++;return;}
+  value.netCents+=f.netCents;value.vatCents+=f.vatCents;value.purchaseCents+=f.purchaseCents;value.marginCents+=f.marginCents;
 }
 
 export function ownerPeriodRanges(kind:PeriodKind,date:string,today=driverToday()){
@@ -41,7 +45,10 @@ export function ownerPeriodRanges(kind:PeriodKind,date:string,today=driverToday(
 type Ranges=NonNullable<ReturnType<typeof ownerPeriodRanges>>;
 
 export async function ownerPeriodReport(kind:PeriodKind,date:string,ranges:Ranges){
-  const ledger=await readOwnerLedger(ranges.previous.from,ranges.current.to);
+  return summarizeOwnerPeriod(kind,date,ranges,await readOwnerLedger(ranges.previous.from,ranges.current.to));
+}
+
+export function summarizeOwnerPeriod(kind:PeriodKind,date:string,ranges:Ranges,ledger:Awaited<ReturnType<typeof readOwnerLedger>>){
   const currentTotals=totals(),previousTotals=totals();
   let issues=0,previousIssues=0;
   const rows=new Map<string,Venue>();
@@ -67,6 +74,6 @@ export async function ownerPeriodReport(kind:PeriodKind,date:string,ranges:Range
     }
   }
   ledger.unresolved.forEach(note);
-  return {kind,date,...ranges,currentTotals,previousTotals,issues,previousIssues,historyBounded:ledger.historyBounded,
+  return {kind,date,purchaseUnitCents:OWNER_PURCHASE_CENTS,...ranges,currentTotals,previousTotals,issues,previousIssues,historyBounded:ledger.historyBounded,
     venues:[...rows.values()].sort((a,b)=>b.current.grossCents-a.current.grossCents||b.previous.grossCents-a.previous.grossCents||a.name.localeCompare(b.name,"sk"))};
 }

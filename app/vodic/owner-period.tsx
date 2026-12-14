@@ -29,6 +29,19 @@ function Metrics({current,previous,complete}:{current:Totals;previous:Totals;com
   </div>)}</dl>;
 }
 
+function Finance({current,partial,purchaseUnitCents}:{current:Totals;partial:boolean;purchaseUnitCents:number}){
+  if(!current.notes||!Number.isSafeInteger(purchaseUnitCents)||!Number.isSafeInteger(current.financeIssues)) return null;
+  if(current.financeIssues) return <p className={box+" text-sm"}>Niektorý doklad nemá úplné finančné údaje. Výsledok sa nedá spoľahlivo vypočítať.</p>;
+  const labels=[["Tržba bez DPH","netCents"],["DPH z predaja","vatCents"],["Nákupná hodnota dodaných kusov","purchaseCents"],["Výsledok pred ostatnými nákladmi","marginCents"]] as const;
+  return <section className={box+" space-y-2"}>
+    <h3 className="font-bold">{partial?"Výsledok len z dohľadateľných dokladov":"Výsledok predaja"}</h3>
+    <dl className="grid grid-cols-2 gap-3">{labels.map(([label,key])=><div key={key}><dt className="text-sm">{label}</dt><dd className="font-bold tabular-nums">{money.format(current[key]/100)}</dd></div>)}</dl>
+    <p className="text-sm">Tržby podľa súm na dokladoch. Nákup počítam po {money.format(purchaseUnitCents/100)} bez DPH aj na dodané grátis kusy.</p>
+    {current.delivered>0&&<p className="text-sm">Pred ostatnými nákladmi na dodaný kus: <strong>{money.format(current.marginCents/current.delivered/100)}</strong></p>}
+    <p className="text-sm">Bez ostatných prevádzkových nákladov a odpočtov DPH. Nie je to čistý zisk ani DPH na úhradu.</p>
+  </section>
+}
+
 export function OwnerPeriod({today,online}:{today:string;online:boolean}){
   const [kind,setKind]=useState<PeriodKind>("week");
   const [date,setDate]=useState(today),[rev,setRev]=useState(0),[report,setReport]=useState<Report|null>(null),[error,setError]=useState("");
@@ -74,6 +87,7 @@ export function OwnerPeriod({today,online}:{today:string;online:boolean}){
       {!complete&&<p role="status" className={box+" text-sm"}>Prehľad je neúplný. Počítajú sa len dohľadateľné potvrdené doklady.
         {active.issues+active.previousIssues>0?" Na overenie: "+active.issues+" v zvolenom období a "+active.previousIssues+" v predchádzajúcom.":""} Rozdiely sa pri neúplných údajoch nepočítajú.</p>}
       <Metrics current={active.currentTotals} previous={active.previousTotals} complete={complete}/>
+      {online&&<Finance current={active.currentTotals} partial={active.historyBounded||!!active.issues} purchaseUnitCents={active.purchaseUnitCents}/>}
       <p className={box+" text-sm"}><strong>Podiel grátis z dodaných kusov:</strong> {ratio(active.currentTotals)} · predtým {ratio(active.previousTotals)}</p>
       <div className="space-y-2"><h3 className="font-bold">Podľa prevádzky</h3>
         {!active.venues.length&&<p className={box}>V týchto obdobiach nie sú dohľadateľné potvrdené doklady.</p>}
@@ -84,6 +98,7 @@ export function OwnerPeriod({today,online}:{today:string;online:boolean}){
           <div className="mt-2 space-y-2">
             {!!(v.issues+v.previousIssues)&&<p className="text-sm">Niektoré doklady tejto prevádzky ešte treba overiť.</p>}
             <Metrics current={v.current} previous={v.previous} complete={complete}/>
+            {online&&<Finance current={v.current} partial={active.historyBounded||!!active.issues} purchaseUnitCents={active.purchaseUnitCents}/>}
             <p className="text-sm"><strong>Podiel grátis:</strong> {ratio(v.current)} · predtým {ratio(v.previous)}</p>
           </div>
         </details>)}
