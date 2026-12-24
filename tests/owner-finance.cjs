@@ -49,6 +49,13 @@ const req=(role,from,kind="week")=>new NextRequest("https://www.tropikavokado.sk
  assert.equal(result.venues.find(v=>v.name==="Cubicon").current.purchaseCents,2266);
  assert.equal(result.venues.find(v=>v.name==="Cubicon").current.grossCents,2140);
  assert.equal(result.currentTotals.grossCents,result.currentTotals.netCents+result.currentTotals.vatCents);
+ assert.equal(result.days.length,7);assert.equal(result.days.reduce((sum,d)=>sum+d.totals.grossCents,0),result.currentTotals.grossCents);
+ assert.equal(result.days.find(d=>d.date==="2026-12-11").issues,1);
+ const day=await (await route.GET(req("owner","same-origin","day"))).json();
+ assert.equal(day.current.from,"2026-12-12");assert.equal(day.current.to,"2026-12-12");
+ assert.equal(day.currentTotals.grossCents,59390);assert.equal(day.days.length,1);assert.equal(day.days[0].totals.free,9);
+ assert.equal(day.previous.from,"2026-12-11");assert.equal(day.previousIssues,1);
+ assert.equal((await route.GET(req("driver","same-origin","day"))).status,403);
  const month=await (await route.GET(req("owner","same-origin","month"))).json();
  assert.equal(month.currentTotals.grossCents,65040);assert.equal(month.currentTotals.notes,5);
  console.log("Owner finance: historic prices, grátis, rounding, week/month, partial-data flag and access controls passed.");

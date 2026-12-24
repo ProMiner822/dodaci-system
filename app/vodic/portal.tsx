@@ -274,6 +274,7 @@ export default function DriverPortal(){
             <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
           </button>
           {menu&&<nav id="owner-nav" aria-label="Správca" className="mt-2 grid min-w-44 gap-1 rounded-xl border border-[#d7e4dc] bg-white p-2 text-[#172b25] shadow-lg">
+            <a className="rounded-lg bg-[#edf5ed] px-3 py-2 text-left font-bold" href="/vodic/admin">Riadiaci panel 2.0</a>
             <button type="button" className="rounded-lg px-3 py-2 text-left font-semibold hover:bg-[#edf5ed]" onClick={()=>{setOverview(null);setMenu(false);}}>Rozvoz</button>
             <button type="button" className="rounded-lg px-3 py-2 text-left font-semibold hover:bg-[#edf5ed]" onClick={()=>{setOverview("daily");setMenu(false);}}>Denný prehľad</button>
             <button type="button" className="rounded-lg px-3 py-2 text-left font-semibold hover:bg-[#edf5ed]" onClick={()=>{setOverview("period");setMenu(false);}}>Týždeň a mesiac</button>

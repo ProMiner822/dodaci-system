@@ -4,7 +4,7 @@ import {normalizeVenue} from "./driver-route-records";
 import {readOwnerLedger} from "./driver-owner-ledger";
 import type {LedgerDoc,LedgerIssue} from "./driver-owner-ledger";
 
-export type PeriodKind="week"|"month";
+export type PeriodKind="day"|"week"|"month";
 type Range={from:string;to:string};
 type Totals={paid:number;free:number;delivered:number;grossCents:number;notes:number;netCents:number;vatCents:number;purchaseCents:number;marginCents:number;financeIssues:number};
 type Venue={name:string;current:Totals;previous:Totals;issues:number;previousIssues:number};
@@ -27,7 +27,9 @@ function add(value:Totals,doc:LedgerDoc){
 export function ownerPeriodRanges(kind:PeriodKind,date:string,today=driverToday()){
   if(!valid(date)||date>today||date<shift(today,-89))return null;
   let start:string,end:string,prior:string,priorEnd:string;
-  if(kind==="week"){
+  if(kind==="day"){
+    start=date;end=date;prior=shift(date,-1);priorEnd=prior;
+  }else if(kind==="week"){
     start=shift(date,-((at(date).getUTCDay()+6)%7));
     end=shift(start,6);
     prior=shift(start,-7);priorEnd=shift(start,-1);
@@ -52,6 +54,8 @@ export function summarizeOwnerPeriod(kind:PeriodKind,date:string,ranges:Ranges,l
   const currentTotals=totals(),previousTotals=totals();
   let issues=0,previousIssues=0;
   const rows=new Map<string,Venue>();
+  const days=new Map<string,{date:string;totals:Totals;issues:number}>();
+  for(let key=ranges.current.from;key<=ranges.current.to;key=shift(key,1))days.set(key,{date:key,totals:totals(),issues:0});
   const row=(name:string)=>{
     const key=normalizeVenue(name), existing=rows.get(key);
     if(existing)return existing;
@@ -62,6 +66,7 @@ export function summarizeOwnerPeriod(kind:PeriodKind,date:string,ranges:Ranges,l
   for(const doc of ledger.docs){
     if(inRange(ranges.current,doc.date)){
       add(currentTotals,doc);add(row(doc.venue).current,doc);
+      const day=days.get(doc.date);if(day)add(day.totals,doc);
     }else if(inRange(ranges.previous,doc.date)){
       add(previousTotals,doc);add(row(doc.venue).previous,doc);
     }
@@ -69,11 +74,12 @@ export function summarizeOwnerPeriod(kind:PeriodKind,date:string,ranges:Ranges,l
   function note(issue:LedgerIssue){
     if(inRange(ranges.current,issue.date)){
       issues++;if(issue.venue)row(issue.venue).issues++;
+      const day=days.get(issue.date);if(day)day.issues++;
     }else if(inRange(ranges.previous,issue.date)){
       previousIssues++;if(issue.venue)row(issue.venue).previousIssues++;
     }
   }
   ledger.unresolved.forEach(note);
   return {kind,date,purchaseUnitCents:OWNER_PURCHASE_CENTS,...ranges,currentTotals,previousTotals,issues,previousIssues,historyBounded:ledger.historyBounded,
-    venues:[...rows.values()].sort((a,b)=>b.current.grossCents-a.current.grossCents||b.previous.grossCents-a.previous.grossCents||a.name.localeCompare(b.name,"sk"))};
+    days:[...days.values()],venues:[...rows.values()].sort((a,b)=>b.current.grossCents-a.current.grossCents||b.previous.grossCents-a.previous.grossCents||a.name.localeCompare(b.name,"sk"))};
 }

@@ -17,8 +17,8 @@ export async function GET(req:NextRequest){
     if(!actor)return reply({error:"Prihlás sa do rozvozu."},401);
     if(actor.role!=="owner")return reply({error:"Prehľad je len pre správcu."},403);
     const q=url.searchParams,date=q.get("date")??"",kind=q.get("kind");
-    if(q.size!==2||(kind!=="week"&&kind!=="month"))
-      return reply({error:"Vyber týždeň alebo mesiac a dátum."},400);
+    if(q.size!==2||(kind!=="day"&&kind!=="week"&&kind!=="month"))
+      return reply({error:"Vyber deň, týždeň alebo mesiac a dátum."},400);
     const ranges=ownerPeriodRanges(kind,date);
     if(!ranges)return reply({error:"Vyber deň z posledných 90 dní."},400);
     return reply(await ownerPeriodReport(kind,date,ranges));
