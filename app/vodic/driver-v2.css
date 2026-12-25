@@ -29,3 +29,32 @@
 .dv-sign-launch{width:100%;min-height:48px;display:flex;align-items:center;justify-content:center;gap:9px;border-radius:9px!important;background:#244f3b!important;font-size:14px;font-weight:700}
 .dv-sign-launch:disabled{background:#7c9a83!important;opacity:.65}.dv-sign-dialog{padding:15px!important;border-radius:16px!important;background:#f7faf6!important}.dv-sign-heading{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px}.dv-sign-heading h3{font-size:20px;font-weight:780;letter-spacing:-.5px;line-height:1.15}.dv-sign-heading>div>span{display:block;font-size:10px;font-weight:700;letter-spacing:.8px;color:#68895e;text-transform:uppercase;margin-bottom:4px}.dv-sign-heading p{font-size:13px;color:#728471;margin-top:4px}.dv-sign-summary{display:grid;gap:3px;background:#eaf3e4;border:1px solid #d9e8d2;border-radius:11px;padding:9px 11px}.dv-sign-summary span,.dv-sign-summary small{font-size:11px;color:#6b8165}.dv-sign-summary strong{font-size:26px;font-weight:800;line-height:1.06}.dv-sign-pad-title{display:flex;justify-content:space-between;align-items:center;color:#405b43;font-size:13px;font-weight:700;padding-top:3px}.dv-sign-pad-title button{font-size:12px;color:#6a8b62;min-height:28px;padding:4px}.dv-sign-pad{border:1.5px dashed #b5cbb0!important;border-radius:10px!important}.dv-sign-actions{display:grid;gap:7px;padding-top:5px}
 @media(max-width:420px){.dv-app{padding-left:10px;padding-right:10px}.dv-app .dv-card{padding:11px}.dv-quantity-card{padding:9px}.dv-cartons button{font-size:10px;padding:8px 5px}.dv-cartons span{font-size:9px}.dv-stop-detail{padding:8px}.dv-stop-name{font-size:13px}.dv-stop-name small{font-size:9px}.dv-stop-qty strong{font-size:16px}.dv-stepper>button{width:42px;height:45px}.dv-qty-input input{font-size:24px;max-width:77px}.dv-sign-heading h3{font-size:19px}}
+
+/* Stronger route hierarchy: distinguish actionable stops from completed ones. */
+.dv-pending-group{background:#e8efe2;border:1px solid #bacdb1;border-radius:14px;padding:12px}
+.dv-pending-heading{margin-bottom:10px;padding:0 1px}
+.dv-pending-group .dv-count{background:#244f3b;color:white;min-width:30px;min-height:30px;font-size:15px}
+.dv-pending-group .dv-stop-list{gap:9px}
+.dv-stop-pending:not(.dv-stop-open){border:1px solid #a6bda1;border-left:4px solid #477947;box-shadow:0 2px 6px #254a3012}
+.dv-stop-pending:not(.dv-stop-open) .dv-stop-row{min-height:76px;padding:12px 10px;gap:8px}
+.dv-stop-pending:not(.dv-stop-open) .dv-stop-icon{background:#244f3b;color:#fff;font-size:12px;width:34px;height:36px}
+.dv-stop-pending:not(.dv-stop-open) .dv-stop-name{font-size:16px;font-weight:800;color:#172e24}
+.dv-stop-pending:not(.dv-stop-open) .dv-stop-name small{font-size:11px;color:#4b6155;font-weight:500;line-height:1.35}
+.dv-stop-pending:not(.dv-stop-open) .dv-stop-qty{min-width:48px}
+.dv-stop-pending:not(.dv-stop-open) .dv-stop-qty strong{font-size:23px;color:#183b2c;letter-spacing:-.6px}
+.dv-stop-pending:not(.dv-stop-open) .dv-stop-qty strong small{font-size:12px;color:#425d4a;letter-spacing:0;font-weight:650}
+.dv-stop-pending:not(.dv-stop-open) .dv-stop-qty>span{display:inline-block;background:#ffedc5;color:#754610;border:1px solid #efdaa6;border-radius:6px;padding:3px 6px;font-size:10px;font-weight:750;margin-top:5px}
+.dv-stop-action{width:32px;height:32px;display:grid;place-items:center;flex-shrink:0;border-radius:8px;background:#244f3b;color:#fff}
+.dv-stop-done .dv-stop-action,.dv-stop-open .dv-stop-action{background:#e5eee0;color:#355a3b}
+.dv-stop-action-open svg{transform:rotate(90deg)}
+@media(max-width:420px){
+  .dv-pending-group{padding:9px}
+  .dv-stop-pending:not(.dv-stop-open) .dv-stop-row{padding:10px 7px;gap:6px}
+  .dv-stop-pending:not(.dv-stop-open) .dv-stop-icon{width:27px;height:33px;font-size:11px}
+  .dv-stop-pending:not(.dv-stop-open) .dv-stop-name{font-size:15px}
+  .dv-stop-pending:not(.dv-stop-open) .dv-stop-name small{font-size:11px}
+  .dv-stop-pending:not(.dv-stop-open) .dv-stop-qty strong{font-size:21px}
+  .dv-stop-action{width:28px;height:32px}
+}
+.dv-stop-pending:not(.dv-stop-open) .dv-stop-qty strong{display:block}
+.dv-test-tag{display:table;background:#ddf4a9;color:#153b2c;font-size:10px;font-weight:750;border-radius:4px;padding:2px 6px;margin-top:3px}

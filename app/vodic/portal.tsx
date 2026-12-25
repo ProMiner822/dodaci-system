@@ -108,15 +108,14 @@ export function StopList({stops,test=false,progress,controls,onViewChange}:{stop
     const id=stopAnchor(i),open=expanded===s.venue;
     const state=progress?.[s.venue];
     const badge=state?stopStatus[state]:null;
-    return <li id={id} className={"dv-stop scroll-mt-4"+(open?" dv-stop-open":"")} hidden={!!expanded&&!open} key={s.venue}>
+    return <li id={id} className={"dv-stop scroll-mt-4"+(state==="sent"?" dv-stop-done":" dv-stop-pending")+(open?" dv-stop-open":"")} hidden={!!expanded&&!open} key={s.venue}>
       <button type="button" id={id+"-row"} aria-expanded={open} aria-controls={id+"-detail"} onClick={()=>toggle(s.venue)}
         className="dv-stop-row flex min-h-11 w-full items-center gap-2 text-left focus-visible:outline-2 focus-visible:outline-[#426c52]">
         <span className={"dv-stop-icon"+(state==="sent"?" dv-stop-checked":"")}>{state==="sent"?<Icon name="check" size={18}/>:String(i+1).padStart(2,"0")}</span>
-        <span className="dv-stop-name min-w-0 flex-1 break-words font-semibold leading-snug">{s.venue}{s.address&&!open&&<small>{s.address}</small>}</span>
+        <span className="dv-stop-name min-w-0 flex-1 break-words font-semibold leading-snug">{s.venue}{s.address&&!open&&<small>{s.address}</small>}{test&&<span className="dv-test-tag">TEST</span>}</span>
         <span className="dv-stop-qty"><strong>{s.qty} <small>ks</small></strong><span>{state==="sent"?"Odoslané":state==="sending"?"Odosiela sa":state==="review"?"Na overenie":"Čaká"}</span></span>
-        {test&&<span className="shrink-0 rounded-full bg-[#ddf4a9] px-2 py-1 text-[11px] font-bold text-[#153b2c]">TEST</span>}
         {badge&&open&&<span className={"shrink-0 rounded-full px-2 py-1 text-[11px] font-semibold "+badge.color}>{badge.label}</span>}
-        <svg aria-hidden="true" className={"h-4 w-4 shrink-0 text-[#4b6155]"+(open?" rotate-180":"")} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="m3.5 6 4.5 4.5L12.5 6"/></svg>
+        <span aria-hidden="true" className={"dv-stop-action"+(open?" dv-stop-action-open":"")}><svg className="h-5 w-5 shrink-0" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 3.5 4.5 4.5L6 12.5"/></svg></span>
       </button>
       <div id={id+"-detail"} aria-labelledby={id+"-row"} role="region" hidden={!open}>
         {visited.has(s.venue)&&<div className="dv-stop-detail space-y-2 border-t border-[#d7e4dc] text-sm">
@@ -131,8 +130,8 @@ export function StopList({stops,test=false,progress,controls,onViewChange}:{stop
   };
   return <section aria-label="Zastávky rozvozu" className="space-y-3">
     {expanded&&<div className="dv-detail-heading"><button type="button" className="dv-back" onClick={closeDetail}><Icon name="chev" size={17}/> Späť na trasu</button><h2>Detail zastávky</h2></div>}
-    <section aria-label="Zostáva doručiť" hidden={inCompleted} className={"dv-stop-group"+(expanded?" dv-group-detail":"")}>
-      <div hidden={!!expanded} className="flex items-center justify-between gap-3 py-1">
+    <section aria-label="Zostáva doručiť" hidden={inCompleted} className={"dv-stop-group"+(expanded?" dv-group-detail":unfinished.length?" dv-pending-group":"")}>
+      <div hidden={!!expanded} className="dv-pending-heading flex items-center justify-between gap-3 py-1">
         <h3 id="treba-rozviezt" className="text-xl font-extrabold leading-tight text-[#183b2c]">Zostáva doručiť</h3>
         <span className="dv-count"
           aria-label={unfinished.length+" zastávok treba vybaviť"}>{unfinished.length}</span>
