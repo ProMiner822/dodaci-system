@@ -130,8 +130,24 @@ export async function sendOwnerAuditAfterClose(date:string,revision:string):Prom
     });
     try{
       const subject="Tropic audit snapshot | "+date+" | "+revision;
-      const body=["Sukromna kontrola uzavreteho rozvozu. Bez podpisov a kontaktov zakaznikov. Nie je to faktura.",
-        "BEGIN_TROPIC_AUDIT_SNAPSHOT_V1",JSON.stringify(payload),"END_TROPIC_AUDIT_SNAPSHOT_V1"].join("\n");
+      const valid=payload.docs.filter(d=>d.disposition==="active");
+      const lines=[
+        "Tropik – prehľad dodacích listov z "+date.split("-").reverse().join(".") ,
+        "Podľa potvrdených dokladov: "+valid.length+" DL · "+valid.reduce((n,d)=>n+d.paid+d.free,0)+" ks.",
+        "",
+        "DORUČENÉ BEZ PODPÍSANÉHO DL – TREBA VYBAVIŤ ("+payload.unsigned.length+")",
+        ...(payload.unsigned.length?payload.unsigned.map(d=>"• "+d.venue+" – "+d.delivered+" ks"+(d.free?" (z toho "+d.free+" grátis)":"")):["Žiadne evidované dodávky bez podpísaného DL."]),
+        "",
+        "NEDORUČENÉ PODĽA UZAVRETIA JAZDY ("+payload.undelivered.length+")",
+        ...(payload.undelivered.length?payload.undelivered.map(v=>"• "+v):["Žiadne."]),
+        ...(payload.unresolved||payload.historyBounded?["","Upozornenie: evidencia obsahuje položky na overenie."]:[]),
+        "",
+        "Tento interný prehľad je určený iba majiteľovi. Zákazníkom sa neposiela. Nie je to faktúra.",
+        "",
+        "Technický podklad automatickej kontroly:",
+        "BEGIN_TROPIC_AUDIT_SNAPSHOT_V1",JSON.stringify(payload),"END_TROPIC_AUDIT_SNAPSHOT_V1",
+      ];
+      const body=lines.join("\n");
       const result=await transporter.sendMail({from:{name:"Tropic Avokáda",address:owner},to:owner,subject,text:body});
       if(typeof result.messageId!=="string"||!result.messageId||result.messageId.length>1000||
         !Array.isArray(result.accepted)||result.accepted.length!==1||String(result.accepted[0]).toLowerCase()!==owner||

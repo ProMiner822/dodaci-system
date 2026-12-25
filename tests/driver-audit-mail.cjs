@@ -55,6 +55,10 @@ function setup(overrides={}){
   assert.deepEqual([...a.states.keys()],["dodaci-system/owner-audit-mail-v1/"+date+"/"+revision+".json"]);
   const mail=a.mails[0];assert.equal(mail.from.address,owner);assert.equal(mail.to,owner);assert.equal(mail.cc,undefined);assert.equal(mail.bcc,undefined);
   assert.equal(mail.subject,"Tropic audit snapshot | "+date+" | "+revision);
+  assert.match(mail.text,/DORUČENÉ BEZ PODPÍSANÉHO DL – TREBA VYBAVIŤ \(1\)/);
+  assert.match(mail.text,/Unsigned – 10 ks \(z toho 2 grátis\)/);
+  assert.match(mail.text,/NEDORUČENÉ PODĽA UZAVRETIA JAZDY \(1\)/);
+  assert.match(mail.text,/• Not delivered/);
   const match=mail.text.match(/BEGIN_TROPIC_AUDIT_SNAPSHOT_V1\n([^\n]+)\nEND_TROPIC_AUDIT_SNAPSHOT_V1$/);
   assert.ok(match);const p=JSON.parse(match[1]);
   assert.equal(p.revision,revision);assert.equal(p.completedAt,completedAt);assert.equal(p.docs.length,2);
