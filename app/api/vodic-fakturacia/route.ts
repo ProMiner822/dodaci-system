@@ -1,6 +1,6 @@
 import {type NextRequest,NextResponse} from "next/server";
 import {portalCookie,portalSession} from "@/lib/driver-portal";
-import {billingChange,BillingError,changeBilling,readBilling} from "@/lib/driver-owner-billing";
+import {billingChange,BillingError,changeBilling,readBilling,correctionChange,changeCorrection} from "@/lib/driver-owner-billing";
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
 export const maxDuration=45;
@@ -22,9 +22,10 @@ export async function GET(req:NextRequest){
   try{
     const rejected=await auth(req);if(rejected)return rejected;
     const q=new URL(req.url).searchParams;
-    if(q.size!==2||q.getAll("from").length!==1||q.getAll("to").length!==1)
+    const all=q.get("all")==="1";
+    if(q.size!==(all?3:2)||q.getAll("from").length!==1||q.getAll("to").length!==1)
       return error("Vyber začiatok a koniec obdobia.",400);
-    return reply(await readBilling(q.get("from")!,q.get("to")!));
+    return reply(await readBilling(q.get("from")!,q.get("to")!,all));
   }catch(e){return failure(e);}
 }
 async function smallJson(req:NextRequest){
@@ -44,7 +45,13 @@ export async function POST(req:NextRequest){
   try{
     if(new URL(req.url).origin!==origin||req.headers.get("origin")!==origin)return deny();
     const rejected=await auth(req);if(rejected)return rejected;
-    const parsed=billingChange.safeParse(await smallJson(req));
+    const raw=await smallJson(req);
+    if(raw&&typeof raw==="object"&&Object.hasOwn(raw,"disposition")){
+      const correction=correctionChange.safeParse(raw);
+      if(!correction.success)return error("Skontroluj doklad, dôvod a potvrdenie.",400);
+      return reply(await changeCorrection(correction.data));
+    }
+    const parsed=billingChange.safeParse(raw);
     if(!parsed.success)return error("Skontroluj číslo faktúry a doklad.",400);
     return reply(await changeBilling(parsed.data));
   }catch(e){return failure(e);}

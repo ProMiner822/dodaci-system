@@ -1,6 +1,7 @@
 import {createHash} from "node:crypto";
 import {get} from "@vercel/blob";
 import {z} from "zod";
+import {docStates,disposition} from "./driver-owner-doc-state";
 import {normalizeVenue,ownerRouteRecordRange,routeState,venueKey} from "./driver-route-records";
 
 export type LedgerDoc={id:string;number:string;date:string;venue:string;paid:number;free:number;grossCents:number;source:"legacy"|"driver";routeVenue?:string};
@@ -26,7 +27,7 @@ async function archive(){
   const items=z.array(z.unknown()).max(2000).parse(await new Response(r.stream).json());
   return {items,bounded:items.length===2000};
 }
-export async function readOwnerLedger(from:string,to:string):Promise<{docs:LedgerDoc[];unresolved:LedgerIssue[];historyBounded:boolean}>{
+export async function readOwnerLedgerRaw(from:string,to:string):Promise<{docs:LedgerDoc[];unresolved:LedgerIssue[];historyBounded:boolean}>{
   if(!valid(from)||!valid(to)||from>to||Date.parse(to)-Date.parse(from)>124*86400000)throw Error("Invalid owner ledger range");
   const [history,routes]=await Promise.all([archive(),ownerRouteRecordRange(from,to)]);
   const docs:LedgerDoc[]=[];
@@ -73,4 +74,13 @@ export async function readOwnerLedger(from:string,to:string):Promise<{docs:Ledge
   for(const [key,value] of failed)if(!archiveStops.has(key))uncertain(value.date,value.venue);
   docs.sort((a,b)=>b.date.localeCompare(a.date)||a.venue.localeCompare(b.venue,"sk")||a.number.localeCompare(b.number));
   return {docs,unresolved:[...issues.values()],historyBounded:history.bounded};
+}
+
+// The signed archive is immutable; only the internal reporting classification is overlaid.
+export async function readOwnerLedger(from:string,to:string){
+  const ledger=await readOwnerLedgerRaw(from,to);
+  const state=await docStates(ledger.docs);
+  const docs:LedgerDoc[]=[],excluded:LedgerDoc[]=[];
+  for(const doc of ledger.docs)(disposition(state(doc))==="active"?docs:excluded).push(doc);
+  return {...ledger,docs,excluded};
 }

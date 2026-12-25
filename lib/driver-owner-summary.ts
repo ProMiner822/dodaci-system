@@ -1,5 +1,6 @@
 import {get} from "@vercel/blob";
 import {z} from "zod";
+import {readOwnerLedger} from "./driver-owner-ledger";
 import {driverToday,fetchDriverRoute} from "./driver-route";
 import {extraFree,extraQty,normalizeVenue,routeRecords,routeState,venueKey} from "./driver-route-records";
 
@@ -22,7 +23,7 @@ async function archive(){
 }
 
 type Sale={number:string;paid:number;free:number;unit:number|null;grossCents:number};
-type Row={venue:string;ordered:number|null;added:number;addedFree:number;latest:"ready"|"sending"|"sent"|"review";sales:Sale[];unknown:boolean;overlap:boolean};
+type Row={venue:string;ordered:number|null;added:number;addedFree:number;latest:"ready"|"sending"|"sent"|"review";sales:Sale[];excluded:number;unknown:boolean;overlap:boolean};
 
 function reconcile(rows:Row[],canCompare:boolean){
   if(!canCompare)return null;
@@ -47,14 +48,15 @@ function reconcile(rows:Row[],canCompare:boolean){
 }
 
 export async function ownerDailySummary(date:string){
-  const [base,records,history]=await Promise.all([
+  const [base,records,history,ledger]=await Promise.all([
     date===driverToday()?fetchDriverRoute(date).catch(()=>null):Promise.resolve(null),
-    routeRecords(date),archive(),
+    routeRecords(date),archive(),readOwnerLedger(date,date),
   ]);
+  const exclusions=new Set(ledger.excluded.map(d=>d.source+"/"+d.number));
   const rows=new Map<string,Row>();
   const row=(name:string,key=venueKey(name))=>{
     const existing=rows.get(key);if(existing)return existing;
-    const value:Row={venue:name,ordered:base?0:null,added:0,addedFree:0,latest:"ready",sales:[],unknown:false,overlap:false};
+    const value:Row={venue:name,ordered:base?0:null,added:0,addedFree:0,latest:"ready",sales:[],excluded:0,unknown:false,overlap:false};
     rows.set(key,value);return value;
   };
   if(base)for(const s of base.stops)row(s.venue).ordered!+=s.qty;
@@ -69,6 +71,7 @@ export async function ownerDailySummary(date:string){
     if(v.status==="failed"){if(match.latest==="ready")match.latest="review";continue;}
     if(numbers.has(v.deliveryNumber))continue;
     numbers.add(v.deliveryNumber);
+    if(exclusions.has("legacy/"+v.deliveryNumber)){match.excluded++;continue;}
     match.latest="sent";match.sales.push({number:v.deliveryNumber,paid:v.quantity,free:v.freeQuantity,
       unit:v.quantity?v.totalWithVat/v.quantity:null,grossCents:Math.round(v.totalWithVat*100)});
   }
@@ -82,6 +85,7 @@ export async function ownerDailySummary(date:string){
       found.latest="sent";
       if(!record.sale){found.unknown=true;continue;}
       if(numbers.has(record.sale.number))continue;
+      if(exclusions.has("driver/"+record.sale.number)){numbers.add(record.sale.number);found.excluded++;if(!found.sales.length)found.latest="ready";continue;}
       if(found.sales.length)found.overlap=true; // Separate numbered documents may describe the same delivery.
       else {numbers.add(record.sale.number);found.sales.push(record.sale);}
     }else if(state!=="ready"&&found.latest!=="sent"){found.latest=state;}

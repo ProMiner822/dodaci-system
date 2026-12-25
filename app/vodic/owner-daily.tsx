@@ -1,7 +1,7 @@
 "use client";
 import {useEffect,useState} from "react";
 type Sale={number:string;paid:number;free:number;unit:number|null;grossCents:number};
-type Row={venue:string;ordered:number|null;added:number;addedFree:number;latest:"ready"|"sending"|"sent"|"review";sales:Sale[];unknown:boolean;overlap:boolean};
+type Row={venue:string;ordered:number|null;added:number;addedFree:number;latest:"ready"|"sending"|"sent"|"review";sales:Sale[];excluded?:number;unknown:boolean;overlap:boolean};
 type Reconciliation={short:number;extra:number;matched:number;pending:number;review:number;
   differences:{venue:string;planned:number;delivered:number;free:number;delta:number}[]};
 type Report={date:string;closed:boolean|null;count:number|null;ordered:number|null;added:number;paid:number;free:number;
@@ -79,6 +79,7 @@ export function OwnerDaily({today,online}:{today:string;online:boolean}){
       {active.rows.map(r=><article key={r.venue} className={cls+" space-y-2"}>
         <h4 className="font-bold">{r.venue}</h4>
         <p className="text-sm">Online: {pieces(r.ordered)} · Ručne: {pieces(r.added)}{r.addedFree>0?" (z toho "+pieces(r.addedFree)+" grátis)":""}</p>
+        {(r.excluded??0)>0&&<p className="text-sm font-medium">Vylúčené doklady: {r.excluded}. Nie sú v dodaných kusoch.</p>}
         {r.latest==="review"||r.latest==="sending"?<p className="text-sm font-medium">Doklad ešte nie je potvrdený.</p>:null}
         {!!r.sales.length&&<ul className="space-y-2 border-t border-[#d7e4dc] pt-2">{r.sales.map(s=><li key={s.number} className="text-sm">
           <span className="block break-all text-xs text-[#415b4d]">{s.number}</span>

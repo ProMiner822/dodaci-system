@@ -78,3 +78,25 @@
 }
 @media(max-width:360px){.tp-trend-row-body{align-items:flex-start;flex-direction:column;gap:9px}.tp-trend-pairs{width:100%}.tp-trend-change{width:100%;display:flex;align-items:center;justify-content:space-between;gap:6px}.tp-trend-change strong{font-size:18px}}
 .tp-trend-dates strong{display:block;color:#183b2c;font-size:23px;font-weight:800;letter-spacing:-.7px;margin-top:8px;line-height:1.05}
+
+.tp-correction{margin:18px 0;padding:16px;border:1px solid #d5e0d4;border-radius:15px;background:#f7faf6;display:grid;gap:12px}
+.tp-correction h3{margin:0;font-size:17px}
+.tp-correction p{margin:0;font-size:13px;line-height:1.55;color:#506553}
+.tp-correction-state{border-radius:10px;padding:10px 12px;font-weight:700;font-size:13px}
+.tp-correction-state.active{background:#e2efd9;color:#235333}
+.tp-correction-state.excluded{background:#fff0d6;color:#815010}
+.tp-correction-actions{display:flex;flex-wrap:wrap;gap:8px}
+.tp-correction-actions button{white-space:normal;flex:1;justify-content:center;min-height:44px}
+.tp-correction-form{display:grid;gap:12px}
+.tp-correction-form label{display:grid;gap:6px;font-size:13px;font-weight:600;min-width:0}
+.tp-correction-form textarea{width:100%;min-height:76px;padding:10px;border:1px solid #afc0b1;border-radius:9px;resize:vertical;font:inherit;background:white}
+.tp-correction-form .tp-correction-check{display:flex;align-items:flex-start;font-weight:500;line-height:1.45}
+.tp-correction-check input{flex:none;width:20px;height:20px;accent-color:#25553a}
+.tp-correction-actions button:disabled{opacity:.5;cursor:not-allowed}
+.tp-correction-history summary{cursor:pointer;font-size:13px;font-weight:700}
+.tp-correction-history ol{padding-left:18px;font-size:12px;display:grid;gap:8px;margin:10px 0 0}
+.tp-correction-history li span{display:block;overflow-wrap:anywhere;line-height:1.5}
+.tp-drawer .tp-correction{margin:12px 20px 20px}
+.tp-controls .tp-segment{flex-wrap:wrap;max-width:100%}
+.tp-panel>.tp-correction-state{margin:0 20px 12px}
+.tp-correction textarea:focus-visible{outline:2px solid #6c985b;outline-offset:2px}
