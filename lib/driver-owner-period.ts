@@ -4,7 +4,7 @@ import {normalizeVenue} from "./driver-route-records";
 import {readOwnerLedger} from "./driver-owner-ledger";
 import type {LedgerDoc,LedgerIssue} from "./driver-owner-ledger";
 
-export type PeriodKind="day"|"week"|"month";
+export type PeriodKind="day"|"week"|"month"|"rolling7"|"rolling28";
 type Range={from:string;to:string};
 type Totals={paid:number;free:number;delivered:number;grossCents:number;notes:number;netCents:number;vatCents:number;purchaseCents:number;marginCents:number;financeIssues:number};
 type Venue={name:string;current:Totals;previous:Totals;issues:number;previousIssues:number};
@@ -27,7 +27,11 @@ function add(value:Totals,doc:LedgerDoc){
 export function ownerPeriodRanges(kind:PeriodKind,date:string,today=driverToday()){
   if(!valid(date)||date>today||date<shift(today,-89))return null;
   let start:string,end:string,prior:string,priorEnd:string;
-  if(kind==="day"){
+  if(kind==="rolling7"||kind==="rolling28"){
+    if(date>=today)return null; // Only fully elapsed local calendar days.
+    const days=kind==="rolling7"?7:28;
+    return {current:{from:shift(date,1-days),to:date},previous:{from:shift(date,1-2*days),to:shift(date,-days)},inProgress:false};
+  }else if(kind==="day"){
     start=date;end=date;prior=shift(date,-1);priorEnd=prior;
   }else if(kind==="week"){
     start=shift(date,-((at(date).getUTCDay()+6)%7));

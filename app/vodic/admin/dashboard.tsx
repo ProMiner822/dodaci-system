@@ -4,6 +4,7 @@ import type {ownerPeriodReport,PeriodKind} from "@/lib/driver-owner-period";
 import type {ownerDailySummary} from "@/lib/driver-owner-summary";
 import type {readBilling} from "@/lib/driver-owner-billing";
 import {Icon,Mark} from "./design";
+import {CustomerTrends} from "./trends";
 
 type Period=Awaited<ReturnType<typeof ownerPeriodReport>>;
 type Daily=Awaited<ReturnType<typeof ownerDailySummary>>;
@@ -11,9 +12,9 @@ type Billing=Awaited<ReturnType<typeof readBilling>>;
 type Totals=Period["currentTotals"];
 type Doc=Billing["docs"][number];
 type RouteRow=Daily["rows"][number];
-type Page="Prehľad"|"Rozvoz"|"Prevádzky"|"Financie"|"Doklady";
+type Page="Prehľad"|"Rozvoz"|"Prevádzky"|"Štatistiky"|"Financie"|"Doklady";
 type Detail={type:"route";row:RouteRow}|{type:"doc";row:Doc};
-const nav:[Page,string][]=[["Prehľad","home"],["Rozvoz","truck"],["Prevádzky","store"],["Financie","chart"],["Doklady","doc"]];
+const nav:[Page,string][]=[["Prehľad","home"],["Rozvoz","truck"],["Prevádzky","store"],["Štatistiky","chart"],["Financie","chart"],["Doklady","doc"]];
 const kinds:[PeriodKind,string][]=[["day","Deň"],["week","Týždeň"],["month","Mesiac"]];
 const num=(v:number)=>v.toLocaleString("sk-SK");
 const money=(cents:number)=> (cents/100).toLocaleString("sk-SK",{style:"currency",currency:"EUR"});
@@ -59,7 +60,10 @@ function Finance({t,p}:{t:Totals;p:Period}){
 export default function AdminDashboard({today,displayName="správca"}:{today:string;displayName?:string}){
  const [page,setPage]=useState<Page>("Prehľad"),[kind,setKind]=useState<PeriodKind>("week"),[date,setDate]=useState(today),[rev,setRev]=useState(0),[filter,setFilter]=useState("Všetky"),[query,setQuery]=useState(""),[chart,setChart]=useState<"Kusy"|"Tržby">("Kusy"),[menu,setMenu]=useState(false),[selected,setSelected]=useState<Detail|null>(null);
  const first=shift(today,-89);
- const report=useReport<Period>("/api/vodic-obdobie?"+new URLSearchParams({kind,date}),rev);
+ const yesterday=shift(today,-1);
+ const [trendDate,setTrendDate]=useState(yesterday),[trendKind,setTrendKind]=useState<"rolling7"|"rolling28">("rolling28");
+ const trends=useReport<Period>(page==="Štatistiky"?"/api/vodic-obdobie?"+new URLSearchParams({kind:trendKind,date:trendDate}):null,rev);
+ const report=useReport<Period>(page==="Štatistiky"?null:"/api/vodic-obdobie?"+new URLSearchParams({kind,date}),rev);
  const p=report.value;
  const daily=useReport<Daily>(page==="Prehľad"||page==="Rozvoz"?"/api/vodic-prehlad?"+new URLSearchParams({date}):null,rev);
  const range=p?.current;
@@ -77,8 +81,12 @@ export default function AdminDashboard({today,displayName="správca"}:{today:str
   {menu&&<button className="tp-overlay" aria-label="Zavrieť menu" onClick={()=>setMenu(false)}/>}
   <aside className={"tp-sidebar"+(menu?" show":"")}><div className="tp-brand"><Mark/><div><strong>tropik<span>.</span></strong><small>AVOKÁDA / B2B</small></div></div><div className="tp-space-label">PRACOVNÝ PRIESTOR</div><nav>{nav.map(([title,icon])=><button key={title} aria-current={page===title?"page":undefined} className={"tp-nav"+(page===title?" active":"")} onClick={()=>changePage(title)}><Icon name={icon}/><span>{title}</span>{title==="Rozvoz"&&pending!==null&&pending>0&&<small>{pending}</small>}</button>)}</nav><div className="tp-sidebar-bottom"><a className="tp-nav tp-original" href="/vodic"><Icon name="truck"/><span>Pôvodný rozvoz</span><Icon name="chev" size={15}/></a><div className="tp-demo-note"><span className="tp-live-dot"/> ADMIN 2.0<small>Len pre správcu<br/>Potvrdené dodacie listy</small></div><div className="tp-profile"><span className="tp-user">{displayName.slice(0,2).toLocaleUpperCase("sk")}</span><div><b>Správca</b><small>Majiteľ</small></div></div></div></aside>
   <main className="tp-main"><header className="tp-topbar"><div className="tp-crumb"><button className="tp-icon-button tp-menu-btn" aria-label="Otvoriť menu" onClick={()=>setMenu(true)}><Icon name="menu"/></button><span>Tropik Avokáda</span><Icon name="chev" size={14}/><b>{page}</b></div><span className="tp-demo-pill"><span/> SÚKROMNÝ PREHĽAD</span></header>
-   <div className="tp-content"><div className="tp-heading"><div><div className="tp-eyebrow"><span/> RIADIACI PANEL</div><h1>{page==="Prehľad"?"Ahoj, "+displayName.charAt(0).toLocaleUpperCase("sk")+displayName.slice(1)+".":page}</h1><p>{page==="Prehľad"?"Všetko podstatné pre tvoj rozvoz na jednom mieste.":page==="Rozvoz"?"Skontroluj plán a potvrdené dodávky.":page==="Prevádzky"?"Dohľadateľné dodávky podľa prevádzok.":page==="Financie"?"Tržby, nákup a hrubá marža.":"Dodacie listy a interná evidencia fakturácie."}</p></div><button className="tp-secondary" onClick={()=>{setRev(r=>r+1);setSelected(null)}}><Icon name="clock" size={17}/>Obnoviť</button></div>
-    <div className="tp-period-row"><div className="tp-date"><Icon name="calendar" size={17}/><label><span className="tp-date-caption">Deň</span><input aria-label="Dátum prehľadu" className="tp-select" type="date" min={first} max={today} value={date} onChange={e=>moveDate(e.target.value)}/></label>{p&&<span>{dateText(p.current.from)} – {dateText(p.current.to)}</span>}</div><div className="tp-segment">{kinds.map(([v,label])=><button key={v} aria-pressed={kind===v} className={kind===v?"selected":""} onClick={()=>{setKind(v);setSelected(null)}}>{label}</button>)}</div></div>
+   <div className="tp-content"><div className="tp-heading"><div><div className="tp-eyebrow"><span/> RIADIACI PANEL</div><h1>{page==="Prehľad"?"Ahoj, "+displayName.charAt(0).toLocaleUpperCase("sk")+displayName.slice(1)+".":page}</h1><p>{page==="Prehľad"?"Všetko podstatné pre tvoj rozvoz na jednom mieste.":page==="Rozvoz"?"Skontroluj plán a potvrdené dodávky.":page==="Prevádzky"?"Dohľadateľné dodávky podľa prevádzok.":page==="Štatistiky"?"Ktoré prevádzky odoberajú viac a ktoré menej.":page==="Financie"?"Tržby, nákup a hrubá marža.":"Dodacie listy a interná evidencia fakturácie."}</p></div><button className="tp-secondary" onClick={()=>{setRev(r=>r+1);setSelected(null)}}><Icon name="clock" size={17}/>Obnoviť</button></div>
+    {page!=="Štatistiky"&&<div className="tp-period-row"><div className="tp-date"><Icon name="calendar" size={17}/><label><span className="tp-date-caption">Deň</span><input aria-label="Dátum prehľadu" className="tp-select" type="date" min={first} max={today} value={date} onChange={e=>moveDate(e.target.value)}/></label>{p&&<span>{dateText(p.current.from)} – {dateText(p.current.to)}</span>}</div><div className="tp-segment">{kinds.map(([v,label])=><button key={v} aria-pressed={kind===v} className={kind===v?"selected":""} onClick={()=>{setKind(v);setSelected(null)}}>{label}</button>)}</div></div>}
+    {page==="Štatistiky"&&<>
+      <div className="tp-period-row tp-trend-period"><div className="tp-date"><Icon name="calendar" size={17}/><label><span className="tp-date-caption">Obdobie do</span><input aria-label="Koniec obdobia štatistík" className="tp-select" type="date" min={first} max={yesterday} value={trendDate} onChange={e=>{const v=e.target.value;if(v>=first&&v<=yesterday)setTrendDate(v);}}/></label></div><div className="tp-segment">{([["rolling7","7 dní"],["rolling28","28 dní"]] as const).map(([v,label])=><button key={v} aria-pressed={trendKind===v} className={trendKind===v?"selected":""} onClick={()=>setTrendKind(v)}>{label}</button>)}</div></div>
+      <State {...trends}>{trends.value&&<CustomerTrends p={trends.value}/>}</State>
+    </>}
     {(page==="Prehľad"||page==="Financie"||page==="Prevádzky"||page==="Doklady")&&<State {...report}>{p&&!complete(p)&&<p className="tp-state error">Neúplná evidencia: {p.issues} položiek na overenie{p.historyBounded?" · archív je obmedzený":""}{p.currentTotals.financeIssues?" · chýbajú finančné údaje":""}. Zobrazené sú len dohľadateľné doklady.</p>}{p&&(page==="Prehľad"||page==="Financie")&&<Summary p={p}/>}</State>}
     {page==="Prehľad"&&<>
      <div className="tp-content-grid"><section className="tp-panel tp-chart"><div className="tp-panel-head"><div><h2>Vývoj rozvozu</h2><p>Doručené podľa potvrdených dokladov</p></div><div className="tp-segment small">{(["Kusy","Tržby"] as const).map(v=><button key={v} className={chart===v?"selected":""} onClick={()=>setChart(v)}>{v}</button>)}</div></div><State {...report}>{p&&<><div className="tp-chart-body"><div className="tp-grid-lines">{[1,.75,.5,.25,0].map(v=><div key={v}><span>{Math.round(chartMax*v)}{chart==="Tržby"?" €":""}</span><i/></div>)}</div><div className="tp-bars">{p.days.map(x=>{const val=chart==="Kusy"?x.totals.delivered:x.totals.grossCents/100;return <div className="tp-bar-group" key={x.date}><span className="tp-bar-track"><button title={dateText(x.date)+" · "+(chart==="Kusy"?num(val)+" ks":money(x.totals.grossCents))+(x.issues?" · neúplné":"")} aria-label={dateText(x.date)+", "+(chart==="Kusy"?num(val)+" kusov":money(x.totals.grossCents))} onClick={()=>{moveDate(x.date);setKind("day");changePage("Rozvoz")}} className={"tp-bar"+(x.date===date?" highlight":"")+(x.issues?" partial":"")} style={{height:Math.max(val/chartMax*100,1.5)+"%"}}/></span><small>{p.days.length>14?Number(x.date.slice(-2)):Number(x.date.slice(-2))+"."+Number(x.date.slice(5,7))+"."}</small></div>})}</div></div><div className="tp-chart-foot"><span><i/> Potvrdené</span><span>Klikni na deň pre detail →</span></div></>}</State></section>

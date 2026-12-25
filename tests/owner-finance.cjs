@@ -58,5 +58,14 @@ const req=(role,from,kind="week")=>new NextRequest("https://www.tropikavokado.sk
  assert.equal((await route.GET(req("driver","same-origin","day"))).status,403);
  const month=await (await route.GET(req("owner","same-origin","month"))).json();
  assert.equal(month.currentTotals.grossCents,65040);assert.equal(month.currentTotals.notes,5);
- console.log("Owner finance: historic prices, grátis, rounding, week/month, partial-data flag and access controls passed.");
+ const rolling=await (await route.GET(req("owner","same-origin","rolling7"))).json();
+ assert.deepEqual(rolling.current,{from:"2026-12-06",to:"2026-12-12"});
+ assert.deepEqual(rolling.previous,{from:"2026-11-29",to:"2026-12-05"});
+ assert.equal(rolling.currentTotals.delivered,332);
+ assert.equal(rolling.previousTotals.delivered,20);
+ assert.equal(rolling.historyBounded,false);
+ assert.equal((await route.GET(req("driver","same-origin","rolling28"))).status,403);
+ assert.equal(period.ownerPeriodRanges("rolling28","2026-12-14","2026-12-14"),null);
+ assert.deepEqual(period.ownerPeriodRanges("rolling28","2026-12-13","2026-12-14"),{current:{from:"2026-11-16",to:"2026-12-13"},previous:{from:"2026-10-19",to:"2026-11-15"},inProgress:false});
+ console.log("Owner finance: historic prices, grátis, rounding, week/month, rolling trends, partial-data flag and access controls passed.");
 })().catch(err=>{console.error(err);process.exit(1)});
