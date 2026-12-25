@@ -27,11 +27,11 @@ function validAddress(c:Company|null|undefined): c is Company{
 }
 
 type Plan=Awaited<ReturnType<typeof fetchDriverRoute>>;
-export async function routeWithAddons(plan:Plan){
+export async function routeWithAddons(plan:Plan,knownRecords?:Awaited<ReturnType<typeof routeRecords>>){
   type Stop=Plan["stops"][number]&{extraQty?:number;extraFree?:number};
   const progress:Record<string,RouteProgress>=Object.create(null);
   if(!plan.closed||plan.date!==driverToday())return {...plan,progress};
-  const records=await routeRecords(plan.date);
+  const records=knownRecords??await routeRecords(plan.date);
   let additionsCount=0;
   const entries=new Map<string,Stop>();
   for(const stop of plan.stops){

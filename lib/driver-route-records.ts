@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { get, list, put } from "@vercel/blob";
 import { z } from "zod";
 import { readPortalJson } from "./driver-portal";
+import {legacyActuals} from "./driver-ride-summary";
 
 const prefix="dodaci-system/driver-route-notes-v1/";
 export const normalizeVenue=(s:string)=>s.trim().toLocaleLowerCase("sk").normalize("NFD").replace(/\p{Diacritic}/gu,"").replace(/\s+/gu," ");
@@ -67,13 +68,20 @@ export async function routeRecords(date:string){
   }
   return result;
 }
-const historyItem=z.object({date:z.string(),company:z.string(),status:z.string().optional()});
-export async function legacyReceipts(date:string){
+const historyItem=z.object({date:z.string(),company:z.string(),status:z.string().optional(),deliveryNumber:z.unknown().optional(),quantity:z.unknown().optional(),freeQuantity:z.unknown().optional()});
+async function legacyHistory(date:string){
   const existing=await get("dodaci-system/history.json",{access:"private",useCache:false,abortSignal:AbortSignal.timeout(6000)});
-  if(!existing)return new Set<string>();
+  if(!existing)return [];
   if(existing.statusCode!==200||!existing.stream||existing.blob.size>2_000_000)throw Error("History not available");
   const history=z.array(historyItem).max(2000).parse(await new Response(existing.stream).json());
-  return new Set(history.filter(h=>h.date===date&&h.status!=="failed").map(h=>normalizeVenue(h.company)));
+  return history.filter(h=>h.date===date);
+}
+export async function legacyReceipts(date:string){
+  const history=await legacyHistory(date);
+  return new Set(history.filter(h=>h.status!=="failed").map(h=>normalizeVenue(h.company)));
+}
+export async function legacyRideActuals(date:string){
+  return legacyActuals(await legacyHistory(date),normalizeVenue);
 }
 
 // Used only by the owner ledger. A month prefix avoids listing per day or

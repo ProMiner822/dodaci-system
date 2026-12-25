@@ -2,17 +2,18 @@
 import {useCallback,useEffect,useId,useMemo,useRef,useState} from "react";
 import {offlineDraftKeys,signatureKey} from "./offline-drafts";
 import {SlideAction} from "./slide-action";
+import {RideSummary} from "./ride-summary";
+import type {RideActual,RideQuantity} from "../../lib/driver-ride-summary";
 
 type State="sent"|"sending"|"review"|"missing";
 type Row={venue:string;qty:number;state:State};
 type Completed={completedAt:number;undelivered:string[]};
-type Snapshot={rows:Row[];revision:string;completed:Completed|null;changed:boolean};
+type Snapshot={rows:Row[];revision:string;completed:Completed|null;changed:boolean;quantities?:RideQuantity[]};
 type Props={date:string;account:string;stops:{venue:string;qty:number}[];progress:Record<string,Exclude<State,"missing">>|null;
-  online:boolean;demo?:boolean};
+  online:boolean;demo?:boolean;demoActual?:RideActual|null;rideStartedAt?:number|null};
 const path="/api/vodic";
 const primary="rounded-lg bg-[#153b2c] px-4 py-2 font-semibold text-white disabled:opacity-50";
 const secondary="rounded-lg border border-[#adc3b6] px-3 py-2 text-sm font-semibold disabled:opacity-50";
-const timeFormat=new Intl.DateTimeFormat("sk-SK",{timeZone:"Europe/Bratislava",hour:"2-digit",minute:"2-digit"});
 export const stopAnchor=(index:number)=>"zastavka-"+(index+1);
 async function request<T>(url:string,body?:object):Promise<T>{
   const res=await fetch(url,{cache:"no-store",...(body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{})});
@@ -21,7 +22,7 @@ async function request<T>(url:string,body?:object):Promise<T>{
   return data as T;
 }
 
-export function FinishCheck({date,account,stops,progress,online,demo=false}:Props){
+export function FinishCheck({date,account,stops,progress,online,demo=false,demoActual,rideStartedAt}:Props){
   const [open,setOpen]=useState(false),[busy,setBusy]=useState(false);
   const [result,setResult]=useState<{key:string;snapshot:Snapshot}|null>(null);
   const [drafts,setDrafts]=useState<Set<string>|null>(null),[undelivered,setUndelivered]=useState<string[]>([]),[error,setError]=useState("");
@@ -49,7 +50,7 @@ export function FinishCheck({date,account,stops,progress,online,demo=false}:Prop
     if(connected)attempted.current=routeKey;
     let snapshot:Snapshot|null=null;
     try{
-      if(demo)snapshot={rows:fallback,revision:"test",completed:null,changed:false};
+      if(demo)snapshot={rows:fallback,revision:"test",completed:null,changed:false,quantities:fallback.map(r=>({venue:r.venue,actual:r.state==="sent"?demoActual??null:null}))};
       else if(connected)snapshot=await request<Snapshot>(path+"?mode=finish&date="+encodeURIComponent(date));
       failed.current=null;
     }catch(e){
@@ -60,7 +61,7 @@ export function FinishCheck({date,account,stops,progress,online,demo=false}:Prop
     try{await flags(snapshot?.rows??fallback);}
     catch{setDrafts(null);}
     finally{lock.current=false;setBusy(false);}
-  },[online,routeKey,demo,fallback,date,flags]);
+  },[online,routeKey,demo,demoActual,fallback,date,flags]);
   useEffect(()=>{
     // Only the transition while looking at the same route moves the screen.
     // Initial restore must not jump to a completed ride or steal keyboard focus.
@@ -96,9 +97,9 @@ export function FinishCheck({date,account,stops,progress,online,demo=false}:Prop
     lock.current=true;setBusy(true);setError("");
     try{
       if(missing.length&&(await flags(rows)).size)throw Error("V telefóne je ešte uložený podpis. Dokonči dodací list.");
-      const receipt=demo?{completedAt:Date.now(),undelivered}:
-        await request<Completed>(path,{action:"finish",date,revision:saved.revision,undelivered});
-      setResult(previous=>previous?.key===routeKey?{...previous,snapshot:{...previous.snapshot,completed:receipt}}:previous);
+      const receipt:Completed&{quantities?:RideQuantity[]}=demo?{completedAt:Date.now(),undelivered,quantities:saved.quantities}:
+        await request<Completed&{quantities?:RideQuantity[]}>(path,{action:"finish",date,revision:saved.revision,undelivered});
+      setResult(previous=>previous?.key===routeKey?{...previous,snapshot:{...previous.snapshot,completed:receipt,quantities:receipt.quantities??previous.snapshot.quantities}}:previous);
     }catch(e){
       setError(e instanceof Error?e.message:"Ukončenie jazdy sa nepodarilo overiť.");
       setResult(null);setUndelivered([]);
@@ -117,11 +118,9 @@ export function FinishCheck({date,account,stops,progress,online,demo=false}:Prop
     {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}
     {!online&&<p role="status" className="rounded-lg bg-[#f3f8dc] p-2 text-sm">Bez signálu vidíš posledný načítaný stav a podpisy z tohto telefónu. Jazdu potvrdíš po pripojení.</p>}
     {saved?.changed&&<p className="rounded-lg bg-[#f3f8dc] p-2 text-sm">Po poslednom ukončení sa trasa zmenila. Skontroluj ju znova.</p>}
-    {done?<p role="status" className="rounded-lg bg-[#edf5ed] p-2 font-semibold">
-      Potvrdené o {timeFormat.format(new Date(done.completedAt))} · {sent} odoslaných · {done.undelivered.length} nedoručených
-    </p>:<p className="text-sm">{sent} / {rows.length} dodacích listov odoslaných</p>}
+    {done?<RideSummary rows={rows} quantities={saved?.quantities??[]} completed={done} rideStartedAt={rideStartedAt} demo={demo}/>:<p className="text-sm">{sent} / {rows.length} dodacích listov odoslaných</p>}
     {!rows.length&&<p className="text-sm">Na dnes nie je žiadna zastávka na ukončenie.</p>}
-    {!compact&&<ul className="space-y-2">
+    {!compact&&!done&&<ul className="space-y-2">
       {rows.map(r=>{
         const local=!!drafts?.has(keyFor(r.venue));
         const declared=marked.includes(r.venue);
@@ -144,9 +143,10 @@ export function FinishCheck({date,account,stops,progress,online,demo=false}:Prop
         </li>;
       })}
     </ul>}
-    {!done&&<p className="text-sm">Ukončenie jazdy neposiela žiadny e-mail.</p>}
+        {!done&&<p className="text-sm">Ukončenie jazdy neposiela žiadny e-mail.</p>}
     {!done&&missing.length>0&&drafts===null&&!busy&&<p className="text-sm">Podpisy v tomto telefóne sa nepodarilo overiť. Pred ukončením skús obnoviť kontrolu.</p>}
     {!done&&<SlideAction label="Ukončiť jazdu" disabled={!ready} busy={busy} onConfirm={finish}/>}
+    {!done&&!!saved&&sent>0&&<details className="dv-ride-all"><summary>Skontrolovať množstvá pred ukončením</summary><RideSummary rows={rows} quantities={saved.quantities??[]} demo={demo}/></details>}
     {!done&&(!compact||!saved||error)&&<div className="flex flex-wrap gap-2">
       <button type="button" className={secondary} disabled={busy} onClick={()=>void load()}>Obnoviť kontrolu</button>
       {!allSent&&<button type="button" className={secondary} disabled={busy} onClick={()=>setOpen(false)}>Zavrieť prehľad</button>}

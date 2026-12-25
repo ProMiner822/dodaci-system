@@ -58,3 +58,32 @@
 }
 .dv-stop-pending:not(.dv-stop-open) .dv-stop-qty strong{display:block}
 .dv-test-tag{display:table;background:#ddf4a9;color:#153b2c;font-size:10px;font-weight:750;border-radius:4px;padding:2px 6px;margin-top:3px}
+/* Post-ride receipt and quantity reconciliation. */
+.dv-ride-report{min-width:0}
+.dv-ride-report-hero{background:linear-gradient(145deg,#244f3b,#35624b);padding:16px;border-radius:12px;color:#fff}
+.dv-ride-report-hero.dv-ride-report-partial{background:#75521f}
+.dv-ride-report-status{display:flex;align-items:center;gap:8px;font-size:17px;font-weight:800;line-height:1.2}
+.dv-ride-report-status svg{flex-shrink:0}
+.dv-ride-report-hero>p{font-size:12px;color:#dce9d3;margin:6px 0 15px}
+.dv-ride-report-total span{font-size:12px;color:#e0edd9;display:block;font-weight:600}
+.dv-ride-report-total strong{font-size:33px;font-weight:800;line-height:1.1;letter-spacing:-.7px;display:block;margin-top:3px}
+.dv-ride-report-sub{display:flex;flex-wrap:wrap;gap:10px 24px;border-top:1px solid #ffffff3b;padding-top:10px;margin-top:13px;font-size:11px;color:#dce9d3}
+.dv-ride-report-sub b{display:block;color:white;font-size:16px;margin-top:3px}
+.dv-ride-report-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.dv-ride-report-metrics>div{background:white;border:1px solid #d5e0d0;border-radius:9px;padding:10px}
+.dv-ride-report-metrics span{display:block;color:#46614d;font-size:11px;font-weight:650}
+.dv-ride-report-metrics strong{display:block;font-size:21px;letter-spacing:-.4px;font-weight:800;line-height:1.15;color:#183b2c;margin-top:5px}
+.dv-ride-compare{background:#fff;border:1px solid #cfddc9;border-radius:11px;padding:11px;min-width:0}
+.dv-ride-compare h4{font-size:16px;font-weight:800;color:#183b2c;line-height:1.2}
+.dv-ride-compare-hint{font-size:11px;color:#4e6755;line-height:1.4;margin:5px 0}
+.dv-ride-no-diff{color:#315e3b;font-size:12px;font-weight:700;background:#e8f2e2;border-radius:7px;padding:8px;margin:8px 0}
+.dv-ride-difference{background:#f6f8f4;border:1px solid #e0e7dc;border-radius:8px;padding:8px;min-width:0}
+.dv-ride-difference-name{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:13px}
+.dv-ride-difference-name strong{overflow-wrap:anywhere;min-width:0}
+.dv-ride-difference-name span{flex-shrink:0;font-size:12px;font-weight:800;padding:3px 6px;border-radius:5px}
+.dv-diff-plus{color:#245b39;background:#dcefd9}.dv-diff-minus{color:#8b451e;background:#ffedc5}.dv-diff-equal{color:#4b6155;background:#e4e9e1}
+.dv-ride-difference-values{display:flex;justify-content:space-between;gap:7px;margin-top:5px;color:#4e6755;font-size:11px}
+.dv-ride-difference-values b{color:#173b2c;white-space:nowrap;display:block;font-size:14px}
+.dv-ride-difference small{display:block;color:#8b451e;margin-top:5px;font-weight:650;font-size:11px}
+.dv-ride-all{margin-top:9px;border-top:1px solid #dce5d8;padding-top:8px}
+.dv-ride-all summary{font-size:13px;font-weight:750;color:#315b40;cursor:pointer;padding:7px 0}

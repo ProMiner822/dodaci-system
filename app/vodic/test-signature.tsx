@@ -19,12 +19,12 @@ const path="/api/vodic-doklad";
 const primary="rounded-lg bg-[#153b2c] px-4 py-2 font-semibold text-white disabled:opacity-50";
 const secondary="rounded-lg border border-[#adc3b6] px-3 py-2 text-sm font-semibold disabled:opacity-50";
 type Stop={date:string;venue:string;ordered:number;plannedFree?:number;orderWriteoff?:number};
-type Props={onState:(status:State)=>void;onSendStarted?:()=>void;onSendRejected?:()=>void;stop?:Stop;initial?:State;localKey?:string;online?:boolean;rehearsal?:boolean};
+type Props={onState:(status:State)=>void;onSendStarted?:()=>void;onSendRejected?:()=>void;stop?:Stop;initial?:State;localKey?:string;online?:boolean;rehearsal?:boolean;onRehearsalConfirmed?:(actual:{paid:number;free:number;documents:number})=>void};
 const point=(c:HTMLCanvasElement,x:number,y:number)=>{
   const r=c.getBoundingClientRect();
   return [(x-r.left)*c.width/r.width,(y-r.top)*c.height/r.height] as const;
 };
-export function RouteSignature({onState,onSendStarted,onSendRejected,stop,initial,localKey,online=true,rehearsal=false}:Props){
+export function RouteSignature({onState,onSendStarted,onSendRejected,stop,initial,localKey,online=true,rehearsal=false,onRehearsalConfirmed}:Props){
   const [signing,setSigning]=useState(false),[ink,setInk]=useState(false),[drawing,setDrawing]=useState(false);
   const [draft,setDraft]=useState<Draft|null>(null),[status,setStatus]=useState<State|null>(initial??null);
   const [delivered,setDelivered]=useState(String(stop?.ordered??0)),[free,setFree]=useState(orderGratisDefault(stop).value);
@@ -465,7 +465,7 @@ export function RouteSignature({onState,onSendStarted,onSendRejected,stop,initia
           onPointerUp={finish} onPointerCancel={finish} onLostPointerCapture={finish}/>
         <div className="dv-sign-actions">
           <button type="button" className={"dv-sign-launch "+primary} disabled={!ink||drawing||busy}
-            onClick={()=>{if(rehearsal){if(validQty&&signature()){setSigning(false);applyState("sent");}}else if(stop&&quoteReady)void sendLive(true);else void closePad();}}>
+            onClick={()=>{if(rehearsal){if(validQty&&signature()){setSigning(false);onRehearsalConfirmed?.({paid:Number(delivered)-Number(free),free:Number(free),documents:1});applyState("sent");}}else if(stop&&quoteReady)void sendLive(true);else void closePad();}}>
             <Icon name="check" size={20}/>{rehearsal?"Potvrdiť skúšobnú dodávku":stop?(quoteReady?"Potvrdiť a odoslať DL":"Uložiť podpis"):"Použiť podpis"}
           </button>
         </div>

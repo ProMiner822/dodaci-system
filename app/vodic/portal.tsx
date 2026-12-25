@@ -163,6 +163,7 @@ export default function DriverPortal(){
   const [online,setOnline]=useState(true);
   const [menu,setMenu]=useState(false),[overview,setOverview]=useState<"daily"|"period"|"billing"|"stock"|"missing"|null>(null);
   const [demo,setDemo]=useState(false),[rehearsal,setRehearsal]=useState(false),[testSent,setTestSent]=useState(false),[testStarted,setTestStarted]=useState(false);
+  const [testActual,setTestActual]=useState<{paid:number;free:number;documents:number}|null>(null),[testStartedAt,setTestStartedAt]=useState<number|null>(null);
   const [detailVenue,setDetailVenue]=useState<string|null>(null);
   const [setup,setSetup]=useState(""),[date,setDate]=useState(()=>day()),[refresh,setRefresh]=useState(0);
   const [route,setRoute]=useState<RouteSnapshot|null>(null);
@@ -325,7 +326,7 @@ export default function DriverPortal(){
         </>}
         <div hidden={!!overview&&user.role==="owner"&&!demo} className="space-y-4">
         <section className={box+" space-y-4"}>
-          <div hidden={!!detailVenue} className="flex flex-wrap items-center justify-between gap-2"><h2 className="dv-route-title">{demo?"Dnešný skúšobný rozvoz":date===day()?"Dnešný rozvoz":"Rozvoz na vybraný deň"}</h2><button disabled={busy} className="underline" onClick={()=>void run(async()=>{await api("/api/vodic",{action:"logout"});await purgeOfflineDrafts(user.name).catch(()=>{});setUser(null);setOverview(null);setMenu(false);setAddonNotice(null);setRoute(null);setSendWatch(null);setTestStarted(false);setTestSent(false);setStartError("");})}>Odhlásiť sa</button></div>
+          <div hidden={!!detailVenue} className="flex flex-wrap items-center justify-between gap-2"><h2 className="dv-route-title">{demo?"Dnešný skúšobný rozvoz":date===day()?"Dnešný rozvoz":"Rozvoz na vybraný deň"}</h2><button disabled={busy} className="underline" onClick={()=>void run(async()=>{await api("/api/vodic",{action:"logout"});await purgeOfflineDrafts(user.name).catch(()=>{});setUser(null);setOverview(null);setMenu(false);setAddonNotice(null);setRoute(null);setSendWatch(null);setTestStarted(false);setTestSent(false);setTestActual(null);setTestStartedAt(null);setStartError("");})}>Odhlásiť sa</button></div>
           {!demo&&online&&<div hidden={!!detailVenue}><DriverNotifications key={user.name}/></div>}
           {demo?<div className="space-y-4">
             <div hidden={!!detailVenue}><RouteOverview venues={[testStop.venue]} done={testSent?1:0} orderCount={1} totalQty={testStop.qty}/></div>
@@ -333,11 +334,11 @@ export default function DriverPortal(){
             {!testStarted?<section className="space-y-2 rounded-xl border border-[#64865e] bg-[#edf6e8] p-4">
               <h3 className="text-xl font-bold">Pripravené na jazdu</h3>
               <p className="text-sm">1 skúšobná zastávka · {qtyText(testStop.qty)}</p>
-              <SlideAction label="Začať jazdu" onConfirm={()=>setTestStarted(true)} />
+              <SlideAction label="Začať jazdu" onConfirm={()=>{setTestStartedAt(Date.now());setTestStarted(true);}} />
             </section>:<>
             <StopList key={"test|"+user.name} stops={[testStop]} test onViewChange={setDetailVenue} progress={testSent?{[testStop.venue]:"sent"}:{}} controls={()=>user.role==="owner"?<RouteSignature key={user.name+"|"+day()+"|"+(rehearsal?"rehearsal":"test")} localKey={rehearsal?undefined:signatureKey(user.name,day(),"cubicon-trial")}
-              initial={testSent?"sent":undefined} rehearsal={rehearsal} stop={rehearsal?{date:day(),venue:testStop.venue,ordered:testStop.qty,plannedFree:0}:undefined} online={online} onState={s=>{if(s==="sent")setTestSent(true);}} />:null} />
-            <div hidden={!!detailVenue}><FinishCheck date={day()} account={user.name} stops={[testStop]} progress={testSent?{[testStop.venue]:"sent"}:{}} online={online} demo /></div>
+              initial={testSent?"sent":undefined} rehearsal={rehearsal} onRehearsalConfirmed={setTestActual} stop={rehearsal?{date:day(),venue:testStop.venue,ordered:testStop.qty,plannedFree:0}:undefined} online={online} onState={s=>{if(s==="sent")setTestSent(true);}} />:null} />
+            <div hidden={!!detailVenue}><FinishCheck date={day()} account={user.name} stops={[testStop]} progress={testSent?{[testStop.venue]:"sent"}:{}} online={online} demo demoActual={testActual} rideStartedAt={testStartedAt} /></div>
             </>}
             <a hidden={!!detailVenue} href="/vodic" className="inline-block text-sm font-semibold underline">Prejsť na skutočný rozvoz</a>
           </div>:<>
@@ -377,7 +378,7 @@ export default function DriverPortal(){
                 onState={state=>{if(state!=="ready")setRoute(previous=>previous?.date!==date||previous.progress?.[s.venue]==="sent"?previous:
                   {...previous,progress:{...previous.progress,[s.venue]:state}});}} />:null} />
               {closed&&date===day()&&stops.length>0&&<div hidden={!!detailVenue}><FinishCheck key={"finish|"+user.name+"|"+date} date={date} account={user.name}
-                stops={stops} progress={progress} online={online} /></div>}
+                stops={stops} progress={progress} online={online} rideStartedAt={route?.rideStartedAt} /></div>}
               </>}
               {addonNotice?.date===date&&<p role="status" className="rounded-lg bg-[#edf5ed] p-3 text-sm font-semibold">
                 {stops.some(stop=>stop.venue===addonNotice.venue&&stop.qty>=addonNotice.total)?addonNotice.text:

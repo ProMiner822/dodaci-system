@@ -4,7 +4,8 @@ import {z} from "zod";
 import {driverToday,fetchDriverRoute} from "./driver-route";
 import {routeWithAddons} from "./driver-addons";
 import {readPortalJson} from "./driver-portal";
-import {DriverRouteError,legacyReceipts,normalizeVenue} from "./driver-route-records";
+import {DriverRouteError,legacyRideActuals,normalizeVenue,routeRecords,venueKey} from "./driver-route-records";
+import {actualForStop,type RideRow} from "./driver-ride-summary";
 
 const dateField=z.string().regex(/^20\d\d-\d\d-\d\d$/);
 const revision=z.string().regex(/^[a-f0-9]{64}$/);
@@ -21,14 +22,16 @@ const changed="Trasa alebo stav dokladov sa zmenili. Obnov kontrolu a skús to z
 
 async function verified(date:string){
   if(date!==driverToday())throw new DriverRouteError("Ukončiť sa dá iba dnešná jazda.");
-  const [base,legacy]=await Promise.all([fetchDriverRoute(date),legacyReceipts(date)]);
+  const [base,legacy]=await Promise.all([fetchDriverRoute(date),legacyRideActuals(date)]);
   if(!base.closed)throw new DriverRouteError("Kontrola jazdy je dostupná po uzávierke o 06:00.");
-  const plan=await routeWithAddons(base);
-  const rows=plan.stops.map(s=>({venue:s.venue,qty:s.qty,
+  const records=await routeRecords(date);
+  const plan=await routeWithAddons(base,records);
+  const rows:RideRow[]=plan.stops.map(s=>({venue:s.venue,qty:s.qty,
     state:Object.hasOwn(plan.progress,s.venue)?plan.progress[s.venue]:(legacy.has(normalizeVenue(s.venue))?"sent":"missing")}));
   const sorted=[...rows].sort((a,b)=>a.venue<b.venue?-1:a.venue>b.venue?1:0);
   const rev=createHash("sha256").update(JSON.stringify({date,rows:sorted})).digest("hex");
-  return {rows,revision:rev};
+  const quantities=rows.map(row=>({venue:row.venue,actual:actualForStop(row.state,records.get(venueKey(row.venue)),legacy.get(normalizeVenue(row.venue)))}));
+  return {rows,revision:rev,quantities};
 }
 function receipt(value:z.infer<typeof stored>){
   return {completedAt:value.completedAt,undelivered:value.undelivered};
@@ -42,7 +45,7 @@ export async function finishRoute(raw:z.infer<typeof finishSchema>,actor:string)
   const {date,revision:expected,undelivered}=finishSchema.parse(raw);
   const [route,previous]=await Promise.all([verified(date),readClose(date)]);
   if(route.revision!==expected||date!==driverToday())throw new DriverRouteError(changed);
-  if(previous?.value.revision===expected)return receipt(previous.value);
+  if(previous?.value.revision===expected)return {...receipt(previous.value),quantities:route.quantities};
   if(!route.rows.length)throw new DriverRouteError("Dnes nie je žiadna zastávka na ukončenie.");
   if(route.rows.some(r=>r.state==="sending"||r.state==="review"))
     throw new DriverRouteError("Najprv over stav dodacích listov, ktoré sa odosielajú alebo treba skontrolovať.");
@@ -59,8 +62,8 @@ export async function finishRoute(raw:z.infer<typeof finishSchema>,actor:string)
   }catch(e){
     if(!(e instanceof BlobPreconditionFailedError))throw e;
     const updated=await readClose(date);
-    if(updated?.value.revision===expected)return receipt(updated.value);
+    if(updated?.value.revision===expected)return {...receipt(updated.value),quantities:route.quantities};
     throw new DriverRouteError(changed);
   }
-  return receipt(value);
+  return {...receipt(value),quantities:route.quantities};
 }
