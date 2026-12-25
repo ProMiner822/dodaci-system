@@ -7,7 +7,7 @@ import {withDeadline} from "./request-deadline";
 import {Icon} from "./admin/design";
 import {HandoverPanel} from "./handover-panel";
 import type {HandoverEvent} from "@/lib/driver-route-records";
-type Draft={to:string;from:string;subject:string;filename:string;text?:string;body?:{number:string;customer:string;count:string;total:string}};
+type Draft={to:string;from:string;subject:string;filename:string;text?:string;body?:{number:string;customer:string;count:string;total:string};historical?:{deliveryDate:string;signatureDate?:string;address:string;priceWithVat:number}};
 type State="ready"|"sending"|"sent"|"review";
 type LiveQuote={key:string;draft:Draft;proof:string};
 const isState=(value:unknown):value is State=>value==="ready"||value==="sending"||value==="sent"||value==="review";
@@ -20,7 +20,7 @@ function isLiveDraft(d:unknown):d is Draft{
 const path="/api/vodic-doklad";
 const primary="rounded-lg bg-[#153b2c] px-4 py-2 font-semibold text-white disabled:opacity-50";
 const secondary="rounded-lg border border-[#adc3b6] px-3 py-2 text-sm font-semibold disabled:opacity-50";
-type Stop={date:string;venue:string;ordered:number;plannedFree?:number;orderWriteoff?:number;handover?:HandoverEvent};
+type Stop={date:string;venue:string;ordered:number;plannedFree?:number;orderWriteoff?:number;handover?:HandoverEvent;late?:boolean;latePrice?:number};
 type Props={onState:(status:State)=>void;onSendStarted?:()=>void;onSendRejected?:()=>void;stop?:Stop;initial?:State;localKey?:string;online?:boolean;rehearsal?:boolean;onRehearsalConfirmed?:(actual:{paid:number;free:number;documents:number})=>void;onHandover?:(event:HandoverEvent)=>void};
 const point=(c:HTMLCanvasElement,x:number,y:number)=>{
   const r=c.getBoundingClientRect();
@@ -310,7 +310,7 @@ export function RouteSignature({onState,onSendStarted,onSendRejected,stop,initia
   const validQty=/^\d+$/.test(delivered)&&Number(delivered)>=1&&Number(delivered)<=100000
     &&/^\d+$/.test(free)&&Number(free)<=Number(delivered);
   const quoteKey=!rehearsal&&stop&&editing&&validQty&&online&&!checkFirst?
-    JSON.stringify([stop.date,stop.venue,Number(delivered),Number(free),stop.ordered,stop.plannedFree??0,quoteRetry]):"";
+    JSON.stringify([stop.date,stop.venue,Number(delivered),Number(free),stop.ordered,stop.plannedFree??0,stop.latePrice??null,quoteRetry]):"";
   const quote=liveQuote?.key===quoteKey?liveQuote:null;
   const quoteError=draftFailure?.key===quoteKey?draftFailure.message:null;
   useLayoutEffect(()=>{
@@ -325,7 +325,7 @@ export function RouteSignature({onState,onSendStarted,onSendRejected,stop,initia
     const timer=window.setTimeout(async()=>{
       try{
         const r=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},cache:"no-store",signal:controller.signal,
-          body:JSON.stringify({action:"draft",stop:{date:stop.date,venue:stop.venue},delivered:Number(delivered),free:Number(free)})});
+          body:JSON.stringify({action:"draft",stop:{date:stop.date,venue:stop.venue},delivered:Number(delivered),free:Number(free),...(stop.latePrice!==undefined?{latePrice:stop.latePrice}:{})})});
         const p=await r.json();
         if(stale)return;
         if(!r.ok||!isState(p.state))throw Error(p.error||"Návrh správy sa nepodarilo pripraviť.");
@@ -377,7 +377,7 @@ export function RouteSignature({onState,onSendStarted,onSendRejected,stop,initia
       const {r,p}=await withDeadline(24000,async signal=>{
         const r=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},cache:"no-store",signal,body:JSON.stringify({
           action:"confirm-send",stop:{date:stop.date,venue:stop.venue},delivered:Number(delivered),free:Number(free),
-          signature:signed,approval:true,proof:quote.proof,
+          signature:signed,approval:true,proof:quote.proof,...(stop.latePrice!==undefined?{latePrice:stop.latePrice}:{}),
         })});
         return {r,p:await r.json()};
       });
@@ -435,7 +435,8 @@ export function RouteSignature({onState,onSendStarted,onSendRejected,stop,initia
     else adjust(delivered,String(Math.max(0,Math.min(Number(delivered)||0,value+delta))));
   };
   return <div className="mt-3 space-y-3">
-    {stop&&editing&&<div className="dv-quantity-fields">
+    {stop&&editing&&stop.late&&<div className="dv-qty-summary"><div><span>Potvrdené odovzdanie</span><strong>{delivered} ks</strong></div><div><span>Grátis</span><strong>{free} ks</strong></div></div>}
+    {stop&&editing&&!stop.late&&<div className="dv-quantity-fields">
       <section className="dv-quantity-card">
         <div className="dv-quantity-heading"><label htmlFor={label+"-delivered"}>Dodané avokáda Hass</label><span>{stop.ordered} ks objednaných</span></div>
         <div className="dv-stepper"><button type="button" aria-label="Znížiť dodané kusy" disabled={busy||!/^\d+$/.test(delivered)||Number(delivered)<=1} onClick={()=>numberStep("delivered",-1)}>−</button>
@@ -456,9 +457,10 @@ export function RouteSignature({onState,onSendStarted,onSendRejected,stop,initia
       <div className="space-y-2">
         <div className="dv-sign-heading"><div><span>Dodací list</span><h3 id={label}>{stop?"Potvrdenie prevzatia":"Skúšobný podpis"}</h3>{stop&&<p>{stop.venue}</p>}</div><button type="button" className={secondary} disabled={busy} onClick={()=>void closePad()}>Späť</button></div>
         {stop&&validQty&&<div className="dv-sign-summary"><span>Dodané avokáda</span><strong>{delivered} ks</strong><small>Grátis: {free} ks · Fakturovateľné: {Number(delivered)-Number(free)} ks</small></div>}
+        {stop?.late&&quote?.draft.historical&&<p className="dv-warning">Dodanie: {quote.draft.historical.deliveryDate} · Podpis dnes: {quote.draft.historical.signatureDate}</p>}
         {stop&&quoteReady&&quote&&<div className="space-y-1 rounded-lg bg-white p-2 text-xs">
           <p className="break-all"><strong>Komu:</strong> {quote.draft.to}</p>
-          <p>Dodací list <strong>{quote.draft.body?.number}</strong> · {quote.draft.body?.count} ks · <strong>{quote.draft.body?.total}</strong></p>
+          <p>Dodací list <strong>{quote.draft.body?.number}</strong> · {quote.draft.body?.count} ks · <strong>{quote.draft.body?.total}</strong></p>{quote.draft.historical&&<p>Dodacia adresa: {quote.draft.historical.address} · {quote.draft.historical.priceWithVat.toFixed(2)} €/ks s DPH</p>}
         </div>}
         <div className="dv-sign-pad-title"><span>Podpis zákazníka</span><button type="button" onClick={clear} disabled={busy}>Vymazať</button></div>
         <canvas ref={canvas} aria-labelledby={label} width="900" height="300"
@@ -493,7 +495,7 @@ export function RouteSignature({onState,onSendStarted,onSendRejected,stop,initia
     {stop&&editing&&quoteKey&&!quote&&!quoteError&&<p role="status" className="text-sm">Načítavam návrh správy…</p>}
     {stop&&editing&&quote&&<section aria-label="Odoslanie dodacieho listu" className="space-y-2 rounded-lg border border-[#d7e4dc] bg-white p-3 text-sm">
       <p className="break-all"><strong>Komu:</strong> {quote.draft.to}</p>
-      <p>Dodací list <strong>{quote.draft.body?.number}</strong> · {quote.draft.body?.count} ks · <strong>{quote.draft.body?.total}</strong></p>
+      <p>Dodací list <strong>{quote.draft.body?.number}</strong> · {quote.draft.body?.count} ks · <strong>{quote.draft.body?.total}</strong></p>{quote.draft.historical&&<p>Dodacia adresa: {quote.draft.historical.address} · {quote.draft.historical.priceWithVat.toFixed(2)} €/ks s DPH</p>}
       {ink&&!signing&&<button type="button" className={primary}
         disabled={!quoteReady||busy||drawing||signedFor.current!==identity}
         onClick={()=>void sendLive()}>Potvrdiť a odoslať</button>}

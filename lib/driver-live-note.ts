@@ -11,15 +11,29 @@ import { generateDeliveryPDF, type PDFData } from "./pdf";
 import { getCompanies } from "./storage";
 
 import { DriverRouteError as LiveNoteError, extraQty, extraFree, legacyReceipts, normalizeVenue as normalize, readRouteRecord,
-  receiptPath, routeState, latestHandover, supplementalCubicon, supplementalCubiconBase, venueKey as key, writeRouteRecord, type RouteRecord } from "./driver-route-records";
+  receiptPath, routeState, latestHandover, handoverTermsSchema, supplementalCubicon, supplementalCubiconBase, venueKey as key, writeRouteRecord, type RouteRecord, type HandoverTerms } from "./driver-route-records";
 export { DriverRouteError as LiveNoteError } from "./driver-route-records";
 
 const email=z.email().max(254);
 const signedDate=new Intl.DateTimeFormat("sk-SK",{timeZone:"Europe/Bratislava",day:"numeric",month:"numeric",year:"numeric"});
 export const liveSelection=z.object({date:z.string().regex(/^20\d\d-\d\d-\d\d$/),venue:z.string().min(1).max(100)}).strict();
 type Selection=z.infer<typeof liveSelection>;
-export async function activeStop(selection:Selection){
-  if(selection.date!==driverToday())throw new LiveNoteError("Dodací list sa podpisuje v deň rozvozu.");
+export function isLateHandoverDate(date:string,today=driverToday()){
+  const t=Date.parse(date+"T00:00:00Z");
+  return /^20\d\d-\d\d-\d\d$/.test(date)&&Number.isFinite(t)&&new Date(t).toISOString().slice(0,10)===date&&date<today&&t>=Date.parse(today+"T00:00:00Z")-89*86400000;
+}
+type LateOptions={allowLate?:boolean;priceWithVat?:number};
+export async function activeStop(selection:Selection,allowLate=false){
+  if(selection.date!==driverToday()){
+    if(!allowLate)throw new LiveNoteError("Dodací list sa podpisuje v deň rozvozu.");
+    if(!isLateHandoverDate(selection.date))throw new LiveNoteError("Dodatočný podpis je dostupný pre posledných 90 dní.",400);
+    const snapshot=await readRouteRecord(selection.date,selection.venue),record=snapshot?.value;
+    const handover=latestHandover(record);
+    if(!record||record.venue!==selection.venue||!handover)throw new LiveNoteError("Nebolo nájdené potvrdené odovzdanie na doriešenie.",404);
+    const separate=record.supplementOf===supplementalCubiconBase||selection.venue===movedCubicon;
+    return {stop:{venue:selection.venue,qty:handover.delivered,plannedFree:handover.free,
+      customer:separate?supplementalCubiconBase:selection.venue,separate},snapshot};
+  }
   const [route,snapshot]=await Promise.all([
     fetchDriverRoute(selection.date),readRouteRecord(selection.date,selection.venue),
   ]);
@@ -58,32 +72,43 @@ async function eligibleCompany(venue:string,date:string,separate=false){
     throw new LiveNoteError("Dodací list už je v pôvodnom archíve. Ďalší sa neodošle.");
   return {...c,email:e.data};
 }
+export async function snapshotDeliveryTerms(venue:string,date:string,separate:boolean):Promise<HandoverTerms|undefined>{
+  try{const c=await eligibleCompany(venue,date,separate);return handoverTermsSchema.parse({name:c.name,address:c.address,ico:c.ico,icdph:c.icdph||"",priceWithVat:c.priceWithVat});}
+  catch{return undefined; /* A driver may still confirm physical receipt even with a missing directory entry. */}
+}
+
 // Read just the current delivery state. SMTP confirmation may arrive while
 // the POST body is stalled, and reading status must not depend on route,
 // recipient, or SMTP availability. This path never writes or sends a note.
-export async function liveStatus(selection:Selection){
-  if(selection.date!==driverToday())throw new LiveNoteError("Stav tejto jazdy už nie je dostupný.");
+export async function liveStatus(selection:Selection,allowLate=false){
+  if(selection.date!==driverToday()){
+    const {snapshot}=await activeStop(selection,allowLate);return {state:routeState(snapshot?.value)};
+  }
   const snapshot=await readRouteRecord(selection.date,selection.venue);
   if(snapshot?.value.venue&&snapshot.value.venue!==selection.venue)
     throw new LiveNoteError("Vyber platnú zastávku.",404);
   return {state:routeState(snapshot?.value)};
 }
-export async function liveDetails(selection:Selection){
-  const {stop,snapshot}=await activeStop(selection),state=routeState(snapshot?.value);
+export async function liveDetails(selection:Selection,allowLate=false){
+  const {stop,snapshot}=await activeStop(selection,allowLate),state=routeState(snapshot?.value);
   if(state!=="ready")return {state};
-  await eligibleCompany(stop.customer,selection.date,stop.separate);
+  const company=await eligibleCompany(stop.customer,selection.date,stop.separate);
   smtpUser();
-  return {state,ordered:stop.qty,plannedFree:stop.plannedFree,allowFree:driverAllowsFree(stop.venue)};
+  const late=selection.date!==driverToday();
+  const terms=snapshot?.value.handoverTerms;
+  return {state,ordered:stop.qty,plannedFree:stop.plannedFree,allowFree:driverAllowsFree(stop.venue),
+    ...(late?{late:true,termsCaptured:!!terms,priceWithVat:terms?.priceWithVat??company.priceWithVat,
+      address:terms?.address??company.address,recipient:company.email}: {})};
 }
-export async function signedLivePdf(selection:Selection){
-  const {stop,snapshot}=await activeStop(selection);
+export async function signedLivePdf(selection:Selection,allowLate=false){
+  const {stop,snapshot}=await activeStop(selection,allowLate);
   if(routeState(snapshot?.value)!=="sent")throw new LiveNoteError("Odoslaný dodací list zatiaľ nie je dostupný.",404);
   const pdf=await get(receiptPath(selection.date,stop.venue),{access:"private",useCache:false,abortSignal:AbortSignal.timeout(6000)});
   if(pdf?.statusCode!==200||!pdf.stream)throw new LiveNoteError("Dodací list sa teraz nedá načítať.",503);
   return pdf.stream;
 }
-export async function liveDraft(selection:Selection,delivered:number,freeQuantity:number,signatureData:string){
-  const {stop,snapshot}=await activeStop(selection), state=routeState(snapshot?.value);
+export async function liveDraft(selection:Selection,delivered:number,freeQuantity:number,signatureData:string,options:LateOptions={}){
+  const {stop,snapshot}=await activeStop(selection,options.allowLate), state=routeState(snapshot?.value);
   if(state!=="ready")return {state} as const;
   const handover=latestHandover(snapshot?.value);
   if(handover&&(handover.delivered!==delivered||handover.free!==freeQuantity))throw new LiveNoteError("Počty sa líšia od potvrdeného odovzdania. Najprv uprav potvrdenie doručenia.",409);
@@ -91,15 +116,23 @@ export async function liveDraft(selection:Selection,delivered:number,freeQuantit
     throw new LiveNoteError("Skontroluj počet kusov grátis.",400);
   const c=await eligibleCompany(stop.customer,selection.date,stop.separate),from=smtpUser(),date=selection.date;
   const deliveryNumber="DL-"+date.replace(/-/g,"")+"-R"+key(stop.venue).slice(0,12);
-  const quantity=delivered-freeQuantity, priceWithVat=c.priceWithVat;
+  const late=date!==driverToday(),terms=handover?snapshot?.value.handoverTerms:undefined;
+  if(!late&&options.priceWithVat!==undefined)throw new LiveNoteError("Cenu dnešnej dodávky určuje adresár.",400);
+  if(late&&terms&&options.priceWithVat!==undefined&&options.priceWithVat!==terms.priceWithVat)
+    throw new LiveNoteError("Pôvodná uložená cena sa nedá zmeniť v tomto doklade.",409);
+  const priceWithVat=terms?.priceWithVat??(late?options.priceWithVat:c.priceWithVat);
+  if(priceWithVat===undefined||!Number.isFinite(priceWithVat)||priceWithVat<=0||priceWithVat>1000)
+    throw new LiveNoteError("Potvrď cenu platnú v pôvodný deň dodania.",400);
+  const quantity=delivered-freeQuantity;
   const data:PDFData={
-    date,deliveryNumber,customerName:c.name,customerEmail:c.email,address:c.address,ico:c.ico,icdph:c.icdph||"",
+    date,deliveryNumber,customerName:terms?.name??c.name,customerEmail:c.email,address:terms?.address??c.address,ico:terms?.ico??c.ico,icdph:terms?.icdph??c.icdph??"",
     quantity,freeQuantity,priceWithVat,...calculateDeliveryPrices(quantity,priceWithVat),signatureData,signatureDate:signedDate.format(new Date()),
   };
   const draft={
     from,to:c.email,subject:"Avokádo dodací list "+formatDateSK(date),
     body:driverNoteEmail({deliveryNumber,customerName:c.name,delivered,freeQuantity,totalWithVat:data.totalWithVat}),
     filename:"dodaci-list-"+deliveryNumber+".pdf",
+    ...(late?{historical:{deliveryDate:formatDateSK(date),signatureDate:data.signatureDate,address:data.address,priceWithVat}}:{}),
   };
   const secret=process.env.JWT_SECRET;
   if(!secret||secret.length<16)throw Error("Portal disabled");

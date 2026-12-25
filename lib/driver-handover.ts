@@ -1,6 +1,6 @@
 import {BlobPreconditionFailedError} from "@vercel/blob";
 import {z} from "zod";
-import {activeStop,liveSelection} from "./driver-live-note";
+import {activeStop,liveSelection,snapshotDeliveryTerms} from "./driver-live-note";
 import {driverToday} from "./driver-route";
 import {driverAllowsFree} from "./driver-quantities";
 import {DriverRouteError,latestHandover,legacyReceipts,maxRouteStopQty,normalizeVenue,routeState,writeRouteRecord} from "./driver-route-records";
@@ -26,12 +26,14 @@ export async function recordHandover(raw:z.infer<typeof input>,actor:string){
     }
     if((prev?.id??null)!==b.expectedId||b.voided&&!prev)throw new DriverRouteError("Potvrdenie sa medzitým zmenilo. Obnov rozvoz.",409);
     if((record?.handover?.length??0)>=20)throw new DriverRouteError("Dosiahnutý limit opráv. Ozvi sa správcovi.",409);
+    const terms=(prev||b.voided?record?.handoverTerms:undefined)??(!b.voided?await snapshotDeliveryTerms(stop.customer,b.stop.date,stop.separate):undefined);
     const handover={id:b.requestId,delivered:b.delivered,free:b.free,...(b.voided?{voided:true as const}:{}),reason:b.reason,at:Date.now(),by:actor};
     if(b.stop.date!==driverToday())throw new DriverRouteError("Dátum rozvozu sa zmenil.",409);
     try{
       // Atomic with the signed-note claim. Never generates a PDF or sends mail.
-      await writeRouteRecord(b.stop.date,b.stop.venue,{...record,state:"ready",created:record?.created??Date.now(),
-        venue:b.stop.venue,handover:[...(record?.handover??[]),handover]},snapshot?.etag);
+      const {handoverTerms:_priorTerms,...oldRecord}=record??{};
+      await writeRouteRecord(b.stop.date,b.stop.venue,{...oldRecord,state:"ready",created:record?.created??Date.now(),
+        venue:b.stop.venue,...(terms?{handoverTerms:terms}:{}),handover:[...(record?.handover??[]),handover]},snapshot?.etag);
       return {handover};
     }catch(e){if(!(e instanceof BlobPreconditionFailedError))throw e;}
   }

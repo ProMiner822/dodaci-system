@@ -1,6 +1,7 @@
 import {type NextRequest,NextResponse} from "next/server";
 import {portalCookie,portalSession} from "@/lib/driver-portal";
 import {billingChange,BillingError,changeBilling,readBilling,correctionChange,changeCorrection} from "@/lib/driver-owner-billing";
+import {ownerPendingHandovers} from "@/lib/driver-owner-pending";
 import {ownerAuditSnapshot} from "@/lib/driver-owner-audit";
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -23,6 +24,7 @@ export async function GET(req:NextRequest){
   try{
     const rejected=await auth(req);if(rejected)return rejected;
     const q=new URL(req.url).searchParams;
+    if(q.size===1&&q.get("pending")==="1")return reply(await ownerPendingHandovers());
     const audit=q.get("audit")==="1";
     if(audit){
       const date=q.get("date")??"";

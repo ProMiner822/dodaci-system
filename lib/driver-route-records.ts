@@ -21,9 +21,12 @@ const sale=z.object({
 }).refine(v=>v.paid+v.free<=maxRouteStopQty);
 export const handoverEvent=z.object({id:z.uuid(),delivered:z.number().int().min(0).max(maxRouteStopQty),free:z.number().int().min(0).max(maxRouteStopQty),voided:z.literal(true).optional(),reason:z.string().trim().min(3).max(240),at:z.number().int().positive(),by:z.string().min(1).max(30)}).strict().refine(v=>v.free<=v.delivered&&(v.voided?v.delivered===0:v.delivered>0));
 export type HandoverEvent=z.infer<typeof handoverEvent>;
+export const handoverTermsSchema=z.object({name:z.string().min(1).max(180),address:z.string().min(1).max(300),
+  ico:z.string().min(1).max(64),icdph:z.string().max(64),priceWithVat:z.number().finite().positive().max(1000)}).strict();
+export type HandoverTerms=z.infer<typeof handoverTermsSchema>;
 const schema=z.object({
   state:z.enum(["ready","sending","sent","review"]),created:z.number(),messageId:z.string().optional(),sale:sale.optional(),
-  venue:z.string().min(1).max(100).optional(),supplementOf:z.literal(supplementalCubiconBase).optional(),address:z.string().max(180).optional(),additions:z.array(addition).max(100).optional(),handover:z.array(handoverEvent).max(20).optional(),
+  venue:z.string().min(1).max(100).optional(),supplementOf:z.literal(supplementalCubiconBase).optional(),address:z.string().max(180).optional(),additions:z.array(addition).max(100).optional(),handover:z.array(handoverEvent).max(20).optional(),handoverTerms:handoverTermsSchema.optional(),
 });
 export type RouteRecord=z.infer<typeof schema>;
 export type RouteRecordSnapshot=Awaited<ReturnType<typeof readRouteRecord>>;

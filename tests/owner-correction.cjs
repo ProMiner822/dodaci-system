@@ -46,7 +46,7 @@ const driverRoute={driverToday:()=>date,fetchDriverRoute:async()=>({closed:true,
 const billing=load("lib/driver-owner-billing.ts",{"@vercel/blob":blob,"./driver-route":driverRoute,"./driver-owner-ledger":ledger,"./driver-route-records":routeLib,"./driver-owner-doc-state":state});
 const daily=load("lib/driver-owner-summary.ts",{"@vercel/blob":blob,"./driver-route":driverRoute,"./driver-route-records":routeLib,"./driver-owner-ledger":ledger});
 const csv=load("lib/driver-owner-export.ts",{"./driver-route":driverRoute,"./driver-owner-billing":billing});
-const route=load("app/api/vodic-fakturacia/route.ts",{"@/lib/driver-portal":{portalCookie:"fixture",portalSession:async v=>v==="owner"||v==="driver"?{role:v}:null},"@/lib/driver-owner-billing":billing,"@/lib/driver-owner-audit":{ownerAuditSnapshot:async()=>({date})}});
+const route=load("app/api/vodic-fakturacia/route.ts",{"@/lib/driver-portal":{portalCookie:"fixture",portalSession:async v=>v==="owner"||v==="driver"?{role:v}:null},"@/lib/driver-owner-billing":billing,"@/lib/driver-owner-audit":{ownerAuditSnapshot:async()=>({date})},"@/lib/driver-owner-pending":{ownerPendingHandovers:async()=>({rows:[]})}});
 const url="https://www.tropikavokado.sk/api/vodic-fakturacia";
 const req=(role,body,origin="https://www.tropikavokado.sk")=>new NextRequest(url,{method:"POST",headers:{...(role?{cookie:"fixture="+role}:{}),origin,"content-type":"application/json","sec-fetch-site":"same-origin"},body:JSON.stringify(body)});
 const read=async role=>route.GET(new NextRequest(url+"?from="+date+"&to="+date+"&all=1",{headers:role?{cookie:"fixture="+role}:{}}));

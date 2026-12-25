@@ -30,7 +30,7 @@ const modules=new Map([
   ["./formatting",absolute("../lib/formatting.ts")],
   ["./pdf",stub('export const generateDeliveryPDF=()=>{throw Error("unexpected PDF write");}')],
   ["./storage",stub('export const getCompanies=async()=>[{name:"Sushitime",address:"Test 1",ico:"12345678",email:"fixture@example.invalid",priceWithVat:1.85},{name:"EDOKIN Cubicon",address:"Test 2",ico:"87654321",email:"cubicon@example.invalid",priceWithVat:1.90}];')],
-  ["./driver-route-records",stub('export const readRouteRecord=async(_date,venue)=>venue==="EDOKIN Cubicon"?{value:{state:"sent"}}:null, routeState=r=>r?.state??"ready",latestHandover=r=>r?.handover?.at(-1), extraQty=()=>0, extraFree=()=>0, normalizeVenue=v=>v.toLowerCase(), receiptPath=()=>{}, supplementalCubicon="", supplementalCubiconBase="EDOKIN Cubicon", venueKey=()=>"0123456789abcdef"; export const legacyReceipts=async()=>new Map(); export const writeRouteRecord=()=>{throw Error("unexpected write");}; export class DriverRouteError extends Error{}')],
+  ["./driver-route-records",stub('export const readRouteRecord=async(_date,venue)=>venue==="EDOKIN Cubicon"?{value:{state:"sent"}}:null, routeState=r=>r?.state??"ready",latestHandover=r=>r?.handover?.at(-1),handoverTermsSchema={parse:v=>v}, extraQty=()=>0, extraFree=()=>0, normalizeVenue=v=>v.toLowerCase(), receiptPath=()=>{}, supplementalCubicon="", supplementalCubiconBase="EDOKIN Cubicon", venueKey=()=>"0123456789abcdef"; export const legacyReceipts=async()=>new Map(); export const writeRouteRecord=()=>{throw Error("unexpected write");}; export class DriverRouteError extends Error{}')],
 ]);
 const require=createRequire(import.meta.url),cache=new Map();
 function sourceFile(url){
@@ -46,7 +46,7 @@ function sourceFile(url){
     const values=target.source.replace(/export /g,"");
     const keys={
       "./driver-route":["driverToday","fetchDriverRoute"],"./pdf":["generateDeliveryPDF"],"./storage":["getCompanies"],
-      "./driver-route-records":["readRouteRecord","routeState","latestHandover","extraQty","extraFree","normalizeVenue","receiptPath","supplementalCubicon","supplementalCubiconBase","venueKey","legacyReceipts","writeRouteRecord","DriverRouteError"],
+      "./driver-route-records":["readRouteRecord","routeState","latestHandover","handoverTermsSchema","extraQty","extraFree","normalizeVenue","receiptPath","supplementalCubicon","supplementalCubiconBase","venueKey","legacyReceipts","writeRouteRecord","DriverRouteError"],
     }[id];
     return new Function(values+"; return {"+[...new Set(keys)].filter(k=>k!=="v").map(k=>k+":typeof "+k+"===\"undefined\"?undefined:"+k).join(",")+"};")();
   };

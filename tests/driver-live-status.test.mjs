@@ -17,7 +17,7 @@ const modules=new Map([
   ["./storage",'export const getCompanies=()=>{throw Error("unexpected company read");}'],
   ["./driver-route-records", `
     export const readRouteRecord=(...args)=>globalThis.__deliveryStatusFixture.read(...args);
-    export const latestHandover=r=>r?.handover?.at(-1);export const routeState=(value)=>value?.state??"ready";
+    export const handoverTermsSchema={parse:v=>v};export const latestHandover=r=>r?.handover?.at(-1);export const routeState=(value)=>value?.state??"ready";
     export const extraQty=()=>0, extraFree=()=>0, normalizeVenue=(v)=>v,
       receiptPath=()=>{}, supplementalCubicon="", supplementalCubiconBase="", venueKey=()=>{};
     export const legacyReceipts=()=>{throw Error("unexpected history read");};

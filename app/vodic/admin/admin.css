@@ -100,3 +100,13 @@
 .tp-controls .tp-segment{flex-wrap:wrap;max-width:100%}
 .tp-panel>.tp-correction-state{margin:0 20px 12px}
 .tp-correction textarea:focus-visible{outline:2px solid #6c985b;outline-offset:2px}
+.tp-pending-list{padding:0 20px 20px;display:grid;gap:8px}
+.tp-pending-list article{border:1px solid #e1e6dd;border-radius:12px;padding:12px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.tp-pending-list article div{display:grid;gap:4px;min-width:0}
+.tp-pending-list article small{color:#718077;overflow-wrap:anywhere}
+.tp-pending-list article b{overflow-wrap:anywhere}
+.tp-pending-list article span{font-size:13px}
+.tp-pending-detail{padding:0 20px 20px;display:grid;gap:10px;font-size:13px;line-height:1.55}
+.tp-pending-signature{padding:10px;border-radius:13px}
+.tp-pending-detail input[type=text]{border:1px solid #b5c5b7;padding:8px;font-size:16px;border-radius:8px}
+@media(max-width:500px){.tp-pending-list{padding:0 12px 12px}.tp-pending-list article{flex-wrap:wrap}.tp-pending-list article div:last-child{display:flex;align-items:center;flex-wrap:wrap}.tp-pending-detail{padding:0 12px 12px}}

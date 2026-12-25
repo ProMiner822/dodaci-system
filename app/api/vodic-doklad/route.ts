@@ -23,6 +23,7 @@ const liveFields={
   stop:liveSelection,
   delivered:z.number().int().min(1).max(100000),
   free:z.number().int().min(0).max(100000),
+  latePrice:z.number().finite().positive().max(1000).optional(),
 };
 const liveReviewSchema=z.object({action:z.literal("draft"),...liveFields}).strict();
 const liveSchema=z.object({
@@ -59,14 +60,15 @@ export async function GET(r:NextRequest){
   const q=new URL(r.url).searchParams;
   if(q.has("date")||q.has("venue")){
     try{
-      if(!await session(r))return error("Prihlás sa do rozvozu.",403);
+      const actor=await session(r);if(!actor)return error("Prihlás sa do rozvozu.",403);
       const stop=liveSelection.safeParse({date:q.get("date"),venue:q.get("venue")});
       if(!stop.success)return error("Vyber platnú zastávku.",400);
+      if(stop.data.date!==driverToday()&&actor.role!=="owner")return error("Staršie doklady môže doriešiť len správca.",403);
       if(q.get("document")==="1"){
-        const stream=await signedLivePdf(stop.data);
+        const stream=await signedLivePdf(stop.data,actor.role==="owner");
         return new Response(stream,{headers:{...secureHeaders,"Content-Type":"application/pdf","Content-Disposition":'inline; filename="dodaci-list.pdf"'}});
       }
-      return reply(await (q.get("status")==="1"?liveStatus(stop.data):liveDetails(stop.data)));
+      return reply(await (q.get("status")==="1"?liveStatus(stop.data,actor.role==="owner"):liveDetails(stop.data,actor.role==="owner")));
     }catch(e){return liveFailure(e);}
   }
   try{
@@ -85,15 +87,18 @@ export async function POST(r:NextRequest){
         if("action" in raw&&raw.action==="draft"){
           const quote=liveReviewSchema.safeParse(raw);
           if(!quote.success)return error("Skontroluj počet kusov.",400);
-          const b=quote.data,prepared=await liveDraft(b.stop,b.delivered,b.free,"");
+          const b=quote.data;
+          if(b.stop.date!==driverToday()&&actor.role!=="owner")return error("Staršie doklady môže doriešiť len správca.",403);
+          const prepared=await liveDraft(b.stop,b.delivered,b.free,"",{allowLate:actor.role==="owner",priceWithVat:b.latePrice});
           return prepared.state!=="ready"?reply({state:prepared.state}):
             reply({state:"ready",draft:prepared.draft,proof:prepared.reviewProof,ordered:prepared.ordered});
         }
         const checked=liveSchema.safeParse(raw);
         if(!checked.success||!validPng(checked.data.signature))return error("Skontroluj počet kusov a podpis.",400);
         const b=checked.data;
+        if(b.stop.date!==driverToday()&&actor.role!=="owner")return error("Staršie doklady môže doriešiť len správca.",403);
         if(b.action!=="preview"&&(new URL(r.url).origin!=="https://www.tropikavokado.sk"||!b.approval||!b.proof))return error("Najprv skontroluj a potvrď odoslanie dodacieho listu.",403);
-        const prepared=await liveDraft(b.stop,b.delivered,b.free,b.signature);
+        const prepared=await liveDraft(b.stop,b.delivered,b.free,b.signature,{allowLate:actor.role==="owner",priceWithVat:b.latePrice});
         if(prepared.state!=="ready")return reply({state:prepared.state});
         if(b.action==="preview"){
           const pdf=await generateDeliveryPDF(prepared.data);

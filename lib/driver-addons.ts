@@ -109,7 +109,7 @@ export async function appendAddon(raw:z.infer<typeof addSchema>,actor:string,all
       await writeRouteRecord(date,name,{
         state:"ready",created:record?.created??now,venue:name,address:company.address.trim().slice(0,180),
         ...(isSupplement?{supplementOf:supplementalCubiconBase}:{}),
-        ...(record?.handover?{handover:record.handover}:{}),
+        ...(record?.handover?{handover:record.handover}:{}),...(record?.handoverTerms?{handoverTerms:record.handoverTerms}:{}),
         additions:[...(record?.additions??[]),{id:requestId,qty,free,at:now,by:actor}],
       },snapshot?.etag);
       return {venue:name,added:qty,addedFree:free,total:base+extraQty(record)+qty};

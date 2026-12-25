@@ -12,7 +12,7 @@ class DriverRouteError extends Error{constructor(message,status=409){super(messa
 const db={DriverRouteError,latestHandover:r=>{const x=r?.handover?.at(-1);return x?.voided?undefined:x;},
   legacyReceipts:async()=>new Set(legacySent?[venue.toLowerCase()]:[]),maxRouteStopQty:100000,normalizeVenue:s=>s.toLowerCase(),routeState:r=>r?.state??"ready",
   writeRouteRecord:async(d,v,r,etag)=>{assert.equal(d,date);assert.equal(v,venue);if(conflictOnce){conflictOnce=false;throw new Precondition();}assert.equal(etag,record?"v"+version:undefined);record=r;version++;writes++;return {etag:"v"+version};}};
-const live={liveSelection:z.object({date:z.string(),venue:z.string()}).strict(),activeStop:async sel=>{activeCalls++;if(sel.venue!==venue)throw new DriverRouteError("unknown",404);return {stop:{customer:venue,separate:false,qty:36},snapshot:record?{value:record,etag:"v"+version}:null}}};
+const live={liveSelection:z.object({date:z.string(),venue:z.string()}).strict(),snapshotDeliveryTerms:async()=>({name:venue,address:"Fixture",ico:"1",icdph:"",priceWithVat:1.9}),activeStop:async sel=>{activeCalls++;if(sel.venue!==venue)throw new DriverRouteError("unknown",404);return {stop:{customer:venue,separate:false,qty:36},snapshot:record?{value:record,etag:"v"+version}:null}}};
 const m=load("lib/driver-handover.ts",{"@vercel/blob":{BlobPreconditionFailedError:Precondition},"./driver-live-note":live,"./driver-route":{driverToday:()=>date},"./driver-quantities":{driverAllowsFree:()=>false},"./driver-route-records":db});
 const ride=load("lib/driver-ride-summary.ts");
 const id=()=>require("node:crypto").randomUUID(),base={stop:{date,venue},delivered:33,free:0,reason:"Customer unavailable to sign",requestId:id(),expectedId:null,confirmed:true};
@@ -23,7 +23,7 @@ const id=()=>require("node:crypto").randomUUID(),base={stop:{date,venue},deliver
  await assert.rejects(m.recordHandover({...base,stop:{date,venue:"Other"}},"driver"),e=>e.status===404);
  assert.equal(writes,0);conflictOnce=true;
  const {handover}=await m.recordHandover(base,"driver");
- assert.equal(writes,1);assert.equal(record.state,"ready");assert.equal(record.sale,undefined);assert.equal(handover.delivered,33);
+ assert.equal(writes,1);assert.equal(record.state,"ready");assert.equal(record.sale,undefined);assert.equal(record.handoverTerms.priceWithVat,1.9);assert.equal(handover.delivered,33);
  assert.deepEqual(await m.recordHandover(base,"driver"),{handover});assert.equal(writes,1);
  await assert.rejects(m.recordHandover({...base,delivered:35},"driver"));
  await assert.rejects(m.recordHandover({...base,requestId:id()},"driver"));
