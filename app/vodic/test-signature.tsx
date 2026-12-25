@@ -4,6 +4,7 @@ import type {PointerEvent} from "react";
 import {driverAllowsFree,orderGratisDefault} from "@/lib/driver-quantities";
 import {readOfflineDraft,removeOfflineDraft,saveOfflineDraft} from "./offline-drafts";
 import {withDeadline} from "./request-deadline";
+import {Icon} from "./admin/design";
 type Draft={to:string;from:string;subject:string;filename:string;text?:string;body?:{number:string;customer:string;count:string;total:string}};
 type State="ready"|"sending"|"sent"|"review";
 type LiveQuote={key:string;draft:Draft;proof:string};
@@ -18,12 +19,12 @@ const path="/api/vodic-doklad";
 const primary="rounded-lg bg-[#153b2c] px-4 py-2 font-semibold text-white disabled:opacity-50";
 const secondary="rounded-lg border border-[#adc3b6] px-3 py-2 text-sm font-semibold disabled:opacity-50";
 type Stop={date:string;venue:string;ordered:number;plannedFree?:number;orderWriteoff?:number};
-type Props={onState:(status:State)=>void;onSendStarted?:()=>void;onSendRejected?:()=>void;stop?:Stop;initial?:State;localKey?:string;online?:boolean};
+type Props={onState:(status:State)=>void;onSendStarted?:()=>void;onSendRejected?:()=>void;stop?:Stop;initial?:State;localKey?:string;online?:boolean;rehearsal?:boolean};
 const point=(c:HTMLCanvasElement,x:number,y:number)=>{
   const r=c.getBoundingClientRect();
   return [(x-r.left)*c.width/r.width,(y-r.top)*c.height/r.height] as const;
 };
-export function RouteSignature({onState,onSendStarted,onSendRejected,stop,initial,localKey,online=true}:Props){
+export function RouteSignature({onState,onSendStarted,onSendRejected,stop,initial,localKey,online=true,rehearsal=false}:Props){
   const [signing,setSigning]=useState(false),[ink,setInk]=useState(false),[drawing,setDrawing]=useState(false);
   const [draft,setDraft]=useState<Draft|null>(null),[status,setStatus]=useState<State|null>(initial??null);
   const [delivered,setDelivered]=useState(String(stop?.ordered??0)),[free,setFree]=useState(orderGratisDefault(stop).value);
@@ -61,7 +62,7 @@ export function RouteSignature({onState,onSendStarted,onSendRejected,stop,initia
     if(value!=="ready")onState(value);
   }
   async function checkStatus(allowReady=true,showError=allowReady){
-    if(statusRead.current)return null;
+    if(rehearsal||statusRead.current)return null;
     statusRead.current=true;
     try{
       const p=await withDeadline(6500,async signal=>{
@@ -97,7 +98,7 @@ export function RouteSignature({onState,onSendStarted,onSendRejected,stop,initia
     finally{setChecking(false);}
   }
   useEffect(()=>{
-    if(!stop||initial==="sent"||status==="sent"||!(signing||busy||checkFirst||status==="sending"||status==="review")||!online)return;
+    if(rehearsal||!stop||initial==="sent"||status==="sent"||!(signing||busy||checkFirst||status==="sending"||status==="review")||!online)return;
     // The device can read confirmation even while Safari is waiting for the
     // POST response. Returning to the installed app resumes a read, not a send.
     let stopped=false;
@@ -134,7 +135,7 @@ export function RouteSignature({onState,onSendStarted,onSendRejected,stop,initia
   }
   useEffect(()=>{
     // This GET never generates a document or sends email.
-    if(!stop&&navigator.onLine)void checkStatus();
+    if(!rehearsal&&!stop&&navigator.onLine)void checkStatus();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[]);
   useEffect(()=>{
@@ -306,7 +307,7 @@ export function RouteSignature({onState,onSendStarted,onSendRejected,stop,initia
   }
   const validQty=/^\d+$/.test(delivered)&&Number(delivered)>=1&&Number(delivered)<=100000
     &&/^\d+$/.test(free)&&Number(free)<=Number(delivered);
-  const quoteKey=stop&&editing&&validQty&&online&&!checkFirst?
+  const quoteKey=!rehearsal&&stop&&editing&&validQty&&online&&!checkFirst?
     JSON.stringify([stop.date,stop.venue,Number(delivered),Number(free),stop.ordered,stop.plannedFree??0,quoteRetry]):"";
   const quote=liveQuote?.key===quoteKey?liveQuote:null;
   const quoteError=draftFailure?.key===quoteKey?draftFailure.message:null;
@@ -347,7 +348,7 @@ export function RouteSignature({onState,onSendStarted,onSendRejected,stop,initia
   }
   const quoteReady=!!quote&&status==="ready"&&online&&!checkFirst;
   async function sendLive(fromPad=false){
-    if(!stop||pending.current||initial==="sent"||confirmedStop.current===identity)return;
+    if(rehearsal||!stop||pending.current||initial==="sent"||confirmedStop.current===identity)return;
     if(!navigator.onLine){
       setError("Spojenie vypadlo. Podpis môžeš uložiť v telefóne. Pred ďalším odoslaním over stav po pripojení.");
       return;
@@ -395,7 +396,7 @@ export function RouteSignature({onState,onSendStarted,onSendRejected,stop,initia
     }finally{pending.current=false;setBusy(false);}
   }
   async function submitDemo(action:"preview"|"send"){
-    if(stop||!online||!navigator.onLine||checkFirst||pending.current||!ink||drawing||
+    if(rehearsal||stop||!online||!navigator.onLine||checkFirst||pending.current||!ink||drawing||
       (action==="send"&&(!approval||!preview||status!=="ready")))return;
     const signed=signature();if(!signed)return;
     pending.current=true;setBusy(true);setError("");
@@ -425,43 +426,54 @@ export function RouteSignature({onState,onSendStarted,onSendRejected,stop,initia
     }finally{pending.current=false;setBusy(false);}
   }
   const changed=!!stop&&signedOrdered!==null&&(signedOrdered!==seenOrdered||signedOrdered!==stop.ordered);
+  const numberStep=(which:"delivered"|"free",delta:number)=>{
+    const value=Number(which==="delivered"?delivered:free);
+    if(!Number.isSafeInteger(value))return;
+    if(which==="delivered")adjust(String(Math.max(1,Math.min(100000,value+delta))),free);
+    else adjust(delivered,String(Math.max(0,Math.min(Number(delivered)||0,value+delta))));
+  };
   return <div className="mt-3 space-y-3">
-    {stop&&editing&&<div className="flex flex-wrap gap-3 text-sm">
-      <label className="grid gap-1 font-semibold">Dodané kusy
-        <input className="w-28 rounded-lg border border-[#adc3b6] bg-white px-3 py-2 text-base" value={delivered} inputMode="numeric" disabled={busy} onChange={e=>adjust(e.target.value,free)} />
-      </label>
-      {allowFree&&<label className="grid gap-1 font-semibold">Z toho grátis
-        <input className="w-28 rounded-lg border border-[#adc3b6] bg-white px-3 py-2 text-base" value={free} inputMode="numeric" disabled={busy} onChange={e=>adjust(delivered,e.target.value)} />
-      </label>}
-      {allowFree&&orderGratisDefault(stop).review&&<p className="w-full text-amber-900">Odpis z objednávky: {stop?.orderWriteoff} ks{(stop?.plannedFree??0)>0?" · grátis z doobjednávky: "+stop?.plannedFree+" ks":""}. Skontroluj a zadaj, koľko kusov je spolu grátis.</p>}
-      {allowFree&&Number(free)>0&&validQty&&<p className="w-full">{Number(delivered)-Number(free)} ks platených, {free} ks grátis.</p>}
+    {stop&&editing&&<div className="dv-quantity-fields">
+      <section className="dv-quantity-card">
+        <div className="dv-quantity-heading"><label htmlFor={label+"-delivered"}>Dodané avokáda Hass</label><span>{stop.ordered} ks objednaných</span></div>
+        <div className="dv-stepper"><button type="button" aria-label="Znížiť dodané kusy" disabled={busy||!/^\d+$/.test(delivered)||Number(delivered)<=1} onClick={()=>numberStep("delivered",-1)}>−</button>
+          <div className="dv-qty-input"><input id={label+"-delivered"} value={delivered} inputMode="numeric" disabled={busy} onChange={e=>adjust(e.target.value,free)}/><small>ks</small></div>
+          <button type="button" aria-label="Zvýšiť dodané kusy" disabled={busy||!/^\d+$/.test(delivered)||Number(delivered)>=100000} onClick={()=>numberStep("delivered",1)}>+</button></div>
+        <div className="dv-cartons"><button type="button" disabled={busy||!/^\d+$/.test(delivered)||Number(delivered)<=18} onClick={()=>numberStep("delivered",-18)}>− 1 kartón</button><span><Icon name="box" size={14}/>18 ks / kartón</span><button type="button" disabled={busy||!/^\d+$/.test(delivered)||Number(delivered)>99982} onClick={()=>numberStep("delivered",18)}>+ 1 kartón</button></div>
+      </section>
+      {allowFree&&<section className="dv-quantity-card"><div className="dv-quantity-heading"><label htmlFor={label+"-free"}>Grátis / odpis</label><span className="dv-amber">Povolená prevádzka</span></div>
+        <div className="dv-stepper"><button type="button" disabled={busy||!/^\d+$/.test(free)||Number(free)<=0} aria-label="Znížiť grátis kusy" onClick={()=>numberStep("free",-1)}>−</button><div className="dv-qty-input"><input id={label+"-free"} value={free} inputMode="numeric" disabled={busy} onChange={e=>adjust(delivered,e.target.value)}/><small>ks</small></div><button type="button" aria-label="Zvýšiť grátis kusy" disabled={busy||!/^\d+$/.test(free)||!/^\d+$/.test(delivered)||Number(free)>=Number(delivered)} onClick={()=>numberStep("free",1)}>+</button></div>
+        {orderGratisDefault(stop).review&&<p className="w-full text-amber-900">Odpis z objednávky: {stop.orderWriteoff} ks{(stop.plannedFree??0)>0?" · grátis z doobjednávky: "+stop.plannedFree+" ks":""}. Skontroluj a zadaj, koľko kusov je spolu grátis.</p>}
+      </section>}
+      {validQty?<div className="dv-qty-summary"><div><span>Spolu dodané</span><strong>{delivered} ks</strong></div><div><span>Fakturovateľné</span><strong>{Number(delivered)-Number(free)} ks</strong></div></div>:<p className="dv-warning" role="status">Skontroluj počet kusov a grátis. Grátis nesmie presiahnuť dodaný počet.</p>}
     </div>}
-    {editing&&<button ref={launch} type="button" disabled={busy||(!!stop&&!validQty)} className={primary} onClick={()=>void openSignature()}>{ink?"Upraviť podpis":"Podpísať dodací list"}</button>}
+    {editing&&<button ref={launch} type="button" disabled={busy||(!!stop&&!validQty)} className={"dv-sign-launch "+primary} onClick={()=>void openSignature()}><Icon name="doc" size={20}/>{ink?"Upraviť podpis":"Pokračovať k podpisu"}<Icon name="arrow" size={18}/></button>}
     <dialog ref={dialog} onCancel={e=>{e.preventDefault();void closePad();}} aria-labelledby={label}
-      className="fixed inset-0 m-auto max-h-[calc(100dvh-1.5rem)] w-[calc(100%-1.5rem)] max-w-lg select-none overflow-y-auto overscroll-none rounded-2xl border border-[#d7e4dc] bg-[#f3f8f3] p-3 text-[#172b25] backdrop:bg-[#11261f]/65">
+      className="dv-sign-dialog fixed inset-0 m-auto max-h-[calc(100dvh-1.5rem)] w-[calc(100%-1.5rem)] max-w-lg select-none overflow-y-auto overscroll-none rounded-2xl border border-[#d7e4dc] bg-[#f3f8f3] p-3 text-[#172b25] backdrop:bg-[#11261f]/65">
       <div className="space-y-2">
-        <h3 id={label} className="font-semibold">{stop?"Podpis prevzatia":"Skúšobný podpis"}</h3>
+        <div className="dv-sign-heading"><div><span>Dodací list</span><h3 id={label}>{stop?"Potvrdenie prevzatia":"Skúšobný podpis"}</h3>{stop&&<p>{stop.venue}</p>}</div><button type="button" className={secondary} disabled={busy} onClick={()=>void closePad()}>Späť</button></div>
+        {stop&&validQty&&<div className="dv-sign-summary"><span>Dodané avokáda</span><strong>{delivered} ks</strong><small>Grátis: {free} ks · Fakturovateľné: {Number(delivered)-Number(free)} ks</small></div>}
         {stop&&quoteReady&&quote&&<div className="space-y-1 rounded-lg bg-white p-2 text-xs">
           <p className="break-all"><strong>Komu:</strong> {quote.draft.to}</p>
           <p>Dodací list <strong>{quote.draft.body?.number}</strong> · {quote.draft.body?.count} ks · <strong>{quote.draft.body?.total}</strong></p>
         </div>}
+        <div className="dv-sign-pad-title"><span>Podpis zákazníka</span><button type="button" onClick={clear} disabled={busy}>Vymazať</button></div>
         <canvas ref={canvas} aria-labelledby={label} width="900" height="300"
-          className={`block ${stop&&quoteReady?"h-[clamp(62px,21dvh,130px)]":"h-[clamp(72px,31dvh,180px)]"} w-full touch-none select-none overscroll-none rounded-lg border border-dashed border-[#adc3b6] bg-white`}
+          className={`dv-sign-pad block ${stop&&quoteReady?"h-[clamp(86px,21dvh,155px)]":"h-[clamp(100px,31dvh,190px)]"} w-full touch-none select-none overscroll-none rounded-lg border border-dashed border-[#adc3b6] bg-white`}
           style={{touchAction:"none",WebkitTouchCallout:"none",WebkitUserSelect:"none"}}
           onPointerDown={pointerStart} onPointerMove={pointerMove}
           onPointerUp={finish} onPointerCancel={finish} onLostPointerCapture={finish}/>
-        <div className="flex flex-wrap gap-2">
-          <button type="button" className={primary} disabled={!ink||drawing||busy}
-            onClick={()=>{if(stop&&quoteReady)void sendLive(true);else void closePad();}}>
-            {stop?(quoteReady?"Potvrdiť a odoslať":"Uložiť podpis"):"Použiť podpis"}
+        <div className="dv-sign-actions">
+          <button type="button" className={"dv-sign-launch "+primary} disabled={!ink||drawing||busy}
+            onClick={()=>{if(rehearsal){if(validQty&&signature()){setSigning(false);applyState("sent");}}else if(stop&&quoteReady)void sendLive(true);else void closePad();}}>
+            <Icon name="check" size={20}/>{rehearsal?"Potvrdiť skúšobnú dodávku":stop?(quoteReady?"Potvrdiť a odoslať DL":"Uložiť podpis"):"Použiť podpis"}
           </button>
-          <button type="button" className={secondary} onClick={clear} disabled={busy}>Vymazať podpis</button>
-          <button type="button" className={secondary} onClick={()=>void closePad()} disabled={busy}>Zavrieť</button>
         </div>
+        {rehearsal&&<p className="text-xs text-[#415b4d]">Skúška · bez e-mailu a bez zápisu do evidencie dodaných kusov.</p>}
         {signing&&error&&<p role="alert" className="text-sm text-red-700">{error}</p>}
       </div>
     </dialog>
-    {editing&&(!online||unreachable)&&<p role="status" className="text-sm text-[#4b6155]">{!online?"Bez signálu. Podpis môžeš uložiť, na PDF a e-mail potrebuješ internet.":"Internetové spojenie sa nepodarilo overiť. Podpis môžeš uložiť v telefóne."}</p>}
+    {editing&&!rehearsal&&(!online||unreachable)&&<p role="status" className="text-sm text-[#4b6155]">{!online?"Bez signálu. Podpis môžeš uložiť, na PDF a e-mail potrebuješ internet.":"Internetové spojenie sa nepodarilo overiť. Podpis môžeš uložiť v telefóne."}</p>}
     {editing&&local==="saving"&&<p role="status" className="text-sm">Ukladám podpis v tomto telefóne…</p>}
     {editing&&local==="saved"&&<p role="status" className="text-sm font-bold text-[#153b2c]">Podpis je uložený v tomto telefóne.</p>}
     {editing&&local==="error"&&<p role="alert" className="text-sm text-red-700">{ink?"Podpis sa v telefóne nepodarilo uložiť. Nezatváraj Rozvoz, kým nepríde signál.":"Uložený podpis sa v telefóne nepodarilo odstrániť."}</p>}
@@ -483,7 +495,7 @@ export function RouteSignature({onState,onSendStarted,onSendRejected,stop,initia
         disabled={!quoteReady||busy||drawing||signedFor.current!==identity}
         onClick={()=>void sendLive()}>Potvrdiť a odoslať</button>}
     </section>}
-    {!stop&&ink&&editing&&<>
+    {!rehearsal&&!stop&&ink&&editing&&<>
       <div className="flex flex-wrap gap-2">
         <button type="button" disabled={!online||checkFirst||!ink||drawing||busy} className={secondary} onClick={()=>void submitDemo("preview")}>Pripraviť zelené PDF</button>
         {preview&&<a href={preview} download={draft?.filename??"dodaci-list.pdf"} className={secondary}>Otvoriť PDF</a>}
@@ -506,8 +518,8 @@ export function RouteSignature({onState,onSendStarted,onSendRejected,stop,initia
     </>}
     {!signing&&error&&<p role="alert" className="text-sm text-red-700">{error}</p>}
     {status==="sent"&&<>
-      <p role="status" className="text-sm font-bold text-[#153b2c]">{stop?"Vybavené · dodací list odoslaný":"Skúšobný e-mail bol odoslaný."}</p>
-      {stop&&<a href={endpoint+"&document=1"} target="_blank" rel="noopener" className={secondary}>Otvoriť odoslaný dodací list</a>}
+      <p role="status" className="text-sm font-bold text-[#153b2c]">{rehearsal?"Skúšobná dodávka potvrdená · bez odoslania a evidencie":stop?"Vybavené · dodací list odoslaný":"Skúšobný e-mail bol odoslaný."}</p>
+      {stop&&!rehearsal&&<a href={endpoint+"&document=1"} target="_blank" rel="noopener" className={secondary}>Otvoriť odoslaný dodací list</a>}
     </>}
     {(status==="sending"||status==="review")&&<div className="space-y-2 text-sm">
       <p role="status">{status==="sending"?"E-mail sa odosiela.":"Stav e-mailu treba overiť. Ďalší sa neodošle."}</p>

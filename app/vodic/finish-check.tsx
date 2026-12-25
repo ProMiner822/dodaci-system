@@ -108,7 +108,7 @@ export function FinishCheck({date,account,stops,progress,online,demo=false}:Prop
     if(!demo&&online&&!saved&&!error)return <p role="status" className="text-sm">Overujem stav jazdy…</p>;
     if(error)return <div className="space-y-2"><p role="alert" className="text-sm text-red-700">{error}</p>
       <button type="button" className={secondary} onClick={()=>void load(false)}>Obnoviť kontrolu</button></div>;
-    return <button type="button" className={primary} onClick={()=>void load()}>{demo?"Skúsiť ukončenie jazdy":"Ukončiť jazdu"}</button>;
+    return <div className="space-y-2"><p className="rounded-xl border border-[#d7e4dc] bg-[#edf1ea] px-3 py-3 text-center text-sm font-bold text-[#5b705e]">Ukončenie jazdy čaká na kontrolu</p><button type="button" className={secondary} onClick={()=>void load()}>{demo?"Skúsiť ukončenie jazdy":"Skontrolovať nedokončené zastávky"}</button></div>;
   }
   return <section ref={card} aria-labelledby={heading} className={"scroll-mt-4 space-y-3 rounded-xl border p-3 sm:p-4 "+(compact?"border-[#a7c7ae] bg-[#edf5ed]":"border-[#d7e4dc] bg-white")}>
     <h3 id={heading} className="text-lg font-bold">{done?"Jazda ukončená":compact?"Ukončenie jazdy":"Kontrola pred ukončením jazdy"}</h3>
