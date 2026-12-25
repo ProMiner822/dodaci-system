@@ -3,11 +3,11 @@ import assert from "node:assert/strict";
 import {registerHooks} from "node:module";
 import {createHash} from "node:crypto";
 const date="2026-12-25",venue="Test A";
-let stored=null,writes=0,progress="sent",quantity=36;
+let stored=null,writes=0,progress="sent",quantity=36,handover;
 globalThis.__finishSummary={
  plan:()=>({closed:true,date,stops:[{venue,qty:36}]}),
- records:()=>new Map([[venue,{state:progress,sale:{paid:quantity,free:2}}]]),
- withAddons:(base,records)=>({...base,progress:{[venue]:records.get(venue).state}}),
+ records:()=>new Map([[venue,{state:progress,sale:{paid:quantity,free:2},handover}]]),
+ withAddons:(base,records)=>({...base,progress:records.get(venue).state==="ready"?{}:{[venue]:records.get(venue).state}}),
  legacy:()=>new Map(),read:()=>stored?{value:stored,etag:"test"}:null,
  write:(_key,v)=>{writes++;stored=JSON.parse(v)}
 };
@@ -43,4 +43,12 @@ test("closure keeps prior revision and persistence schema, adds read-only actual
  progress="review";
  await assert.rejects(finishRoute({date,revision:expected,undelivered:[]},"test"));
  assert.equal(writes,1);
+});
+
+test("driver-confirmed handover closes ride separately from signed count",async()=>{
+ stored=null;writes=0;progress="ready";handover=[{id:"fixture",delivered:31,free:2,at:1,reason:"No signature",by:"test"}];
+ const snapshot=await inspectFinish(date);assert.equal(snapshot.rows[0].state,"handover");assert.equal(snapshot.rows[0].handover.delivered,31);assert.equal(snapshot.quantities[0].actual,null);
+ await assert.rejects(finishRoute({date,revision:snapshot.revision,undelivered:[venue]},"test"));
+ const receipt=await finishRoute({date,revision:snapshot.revision,undelivered:[]},"test");assert.equal(receipt.undelivered.length,0);assert.equal(writes,1);
+ progress="sent";const signed=await inspectFinish(date);assert.equal(signed.rows[0].state,"sent");assert.equal(signed.rows[0].handover,undefined);assert.equal(signed.quantities[0].actual.paid,36);
 });

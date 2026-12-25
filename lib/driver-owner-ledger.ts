@@ -62,7 +62,7 @@ export async function readOwnerLedgerRaw(from:string,to:string):Promise<{docs:Le
     const venue=record?.supplementOf??record?.venue??archiveStops.get(stop)??null;
     if(!record){uncertain(date,venue,key);continue;}
     const state=routeState(record);
-    if(state==="ready")continue;
+    if(state==="ready"){if(record.handover?.length&&!record.handover.at(-1)?.voided)uncertain(date,venue,key);continue;}
     if(state!=="sent"||!record.sale||!venue){uncertain(date,venue,key);continue;}
     if(archiveStops.has(stop)||signatures.has(record.sale.number)){uncertain(date,venue,key);continue;}
     const doc=withId({number:record.sale.number,date,venue,paid:record.sale.paid,free:record.sale.free,

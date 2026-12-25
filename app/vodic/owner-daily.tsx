@@ -1,11 +1,11 @@
 "use client";
 import {useEffect,useState} from "react";
 type Sale={number:string;paid:number;free:number;unit:number|null;grossCents:number};
-type Row={venue:string;ordered:number|null;added:number;addedFree:number;latest:"ready"|"sending"|"sent"|"review";sales:Sale[];excluded?:number;unknown:boolean;overlap:boolean};
+type Row={venue:string;ordered:number|null;added:number;addedFree:number;latest:"ready"|"sending"|"sent"|"review";sales:Sale[];excluded?:number;handover?:{delivered:number;free:number;at:number;reason:string;by:string};unknown:boolean;overlap:boolean};
 type Reconciliation={short:number;extra:number;matched:number;pending:number;review:number;
   differences:{venue:string;planned:number;delivered:number;free:number;delta:number}[]};
 type Report={date:string;closed:boolean|null;count:number|null;ordered:number|null;added:number;paid:number;free:number;
-  grossCents:number;verifiedNotes:number;followUp:number;open:number;incomplete:number;historyBounded:boolean;rows:Row[];reconciliation?:Reconciliation|null};
+  grossCents:number;verifiedNotes:number;followUp:number;open:number;incomplete:number;historyBounded:boolean;unsignedStops?:number;unsignedPieces?:number;rows:Row[];reconciliation?:Reconciliation|null};
 const cls="rounded-xl border border-[#d7e4dc] bg-white p-3";
 const n=new Intl.NumberFormat("sk-SK");
 const money=new Intl.NumberFormat("sk-SK",{style:"currency",currency:"EUR"});
@@ -73,12 +73,14 @@ export function OwnerDaily({today,online}:{today:string;online:boolean}){
         {!active.reconciliation.differences.length&&<p className="text-sm">{active.reconciliation.matched>0?"V porovnaných zastávkach zatiaľ nie je rozdiel.":"Zatiaľ nie sú potvrdené doklady na porovnanie."}</p>}
         <p className="text-xs text-[#415b4d]">{active.reconciliation.matched} bez rozdielu · {active.reconciliation.pending} čaká na potvrdenie · {active.reconciliation.review} na overenie</p>
       </section>}
+      {!!active.unsignedStops&&<p className={cls+" text-sm"}>Potvrdené vodičom bez DL: {pieces(active.unsignedPieces??0)}. Nie sú vo fakturácii.</p>}
       {partial&&<p role="status" className={cls+" text-sm"}>Niektoré staršie alebo nejednoznačné doklady sa nedajú bezpečne započítať. Sumy a kusy zahŕňajú len dohľadateľné údaje.</p>}
       <div className="space-y-2"><h3 className="font-bold">Podľa prevádzky</h3>
       {!active.rows.length&&<p className={cls}>Na tento deň tu nie sú objednávky ani doklady.</p>}
       {active.rows.map(r=><article key={r.venue} className={cls+" space-y-2"}>
         <h4 className="font-bold">{r.venue}</h4>
         <p className="text-sm">Online: {pieces(r.ordered)} · Ručne: {pieces(r.added)}{r.addedFree>0?" (z toho "+pieces(r.addedFree)+" grátis)":""}</p>
+        {r.handover&&<p className="text-sm font-bold text-amber-900">Doručené bez DL: {pieces(r.handover.delivered)} · {r.handover.reason}</p>}
         {(r.excluded??0)>0&&<p className="text-sm font-medium">Vylúčené doklady: {r.excluded}. Nie sú v dodaných kusoch.</p>}
         {r.latest==="review"||r.latest==="sending"?<p className="text-sm font-medium">Doklad ešte nie je potvrdený.</p>:null}
         {!!r.sales.length&&<ul className="space-y-2 border-t border-[#d7e4dc] pt-2">{r.sales.map(s=><li key={s.number} className="text-sm">

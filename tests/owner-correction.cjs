@@ -46,7 +46,7 @@ const driverRoute={driverToday:()=>date,fetchDriverRoute:async()=>({closed:true,
 const billing=load("lib/driver-owner-billing.ts",{"@vercel/blob":blob,"./driver-route":driverRoute,"./driver-owner-ledger":ledger,"./driver-route-records":routeLib,"./driver-owner-doc-state":state});
 const daily=load("lib/driver-owner-summary.ts",{"@vercel/blob":blob,"./driver-route":driverRoute,"./driver-route-records":routeLib,"./driver-owner-ledger":ledger});
 const csv=load("lib/driver-owner-export.ts",{"./driver-route":driverRoute,"./driver-owner-billing":billing});
-const route=load("app/api/vodic-fakturacia/route.ts",{"@/lib/driver-portal":{portalCookie:"fixture",portalSession:async v=>v==="owner"||v==="driver"?{role:v}:null},"@/lib/driver-owner-billing":billing});
+const route=load("app/api/vodic-fakturacia/route.ts",{"@/lib/driver-portal":{portalCookie:"fixture",portalSession:async v=>v==="owner"||v==="driver"?{role:v}:null},"@/lib/driver-owner-billing":billing,"@/lib/driver-owner-audit":{ownerAuditSnapshot:async()=>({date})}});
 const url="https://www.tropikavokado.sk/api/vodic-fakturacia";
 const req=(role,body,origin="https://www.tropikavokado.sk")=>new NextRequest(url,{method:"POST",headers:{...(role?{cookie:"fixture="+role}:{}),origin,"content-type":"application/json","sec-fetch-site":"same-origin"},body:JSON.stringify(body)});
 const read=async role=>route.GET(new NextRequest(url+"?from="+date+"&to="+date+"&all=1",{headers:role?{cookie:"fixture="+role}:{}}));
@@ -89,6 +89,17 @@ const read=async role=>route.GET(new NextRequest(url+"?from="+date+"&to="+date+"
  const restored=await billing.changeCorrection(corr(free,"active",freeResult.revision));
  assert.equal(restored.audit.length,2);assert.equal(restored.audit[0].disposition,"test");
  assert.equal((await ledger.readOwnerLedger(date,date)).docs.reduce((n,x)=>n+x.paid+x.free,0),60);
+ assert.equal(writes,4);
+ // Unsigned driver confirmation remains a separate unresolved record, never a financial document.
+ const unsigned={venue:"Fixture D",state:"ready",handover:[{id:"sample",delivered:33,free:0,at:1,reason:"No signature",by:"driver"}]};
+ routes.push({date,key:"fixture-d",record:unsigned});
+ const pending=await daily.ownerDailySummary(date);
+ assert.equal(pending.unsignedPieces,33);assert.equal(pending.unsignedStops,1);assert.equal(pending.paid+pending.free,60);
+ assert.equal((await ledger.readOwnerLedger(date,date)).unresolved.length,1);
+ unsigned.state="sent";unsigned.sale={number:"SIGNED-LATER",paid:33,free:0,grossCents:6270};
+ const signed=await daily.ownerDailySummary(date);
+ assert.equal(signed.unsignedPieces,0);assert.equal(signed.paid+signed.free,93);
+ assert.equal((await ledger.readOwnerLedger(date,date)).unresolved.length,0);
  assert.equal(writes,4);
  console.log("Owner corrections: access, zero-charge & supplemental records, invoice lock, same-state ETag, stale revision, restoration, audit, daily/ledger/CSV totals passed.");
 })().catch(err=>{console.error(err);process.exit(1)});

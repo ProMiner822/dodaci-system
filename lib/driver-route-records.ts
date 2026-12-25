@@ -19,12 +19,15 @@ const sale=z.object({
   number:z.string().min(1).max(64),paid:z.number().int().min(0).max(maxRouteStopQty),free:z.number().int().min(0).max(maxRouteStopQty),
   unit:z.number().finite().min(0).max(1000),grossCents:z.number().int().min(0).max(10_000_000_000),
 }).refine(v=>v.paid+v.free<=maxRouteStopQty);
+export const handoverEvent=z.object({id:z.uuid(),delivered:z.number().int().min(0).max(maxRouteStopQty),free:z.number().int().min(0).max(maxRouteStopQty),voided:z.literal(true).optional(),reason:z.string().trim().min(3).max(240),at:z.number().int().positive(),by:z.string().min(1).max(30)}).strict().refine(v=>v.free<=v.delivered&&(v.voided?v.delivered===0:v.delivered>0));
+export type HandoverEvent=z.infer<typeof handoverEvent>;
 const schema=z.object({
   state:z.enum(["ready","sending","sent","review"]),created:z.number(),messageId:z.string().optional(),sale:sale.optional(),
-  venue:z.string().min(1).max(100).optional(),supplementOf:z.literal(supplementalCubiconBase).optional(),address:z.string().max(180).optional(),additions:z.array(addition).max(100).optional(),
+  venue:z.string().min(1).max(100).optional(),supplementOf:z.literal(supplementalCubiconBase).optional(),address:z.string().max(180).optional(),additions:z.array(addition).max(100).optional(),handover:z.array(handoverEvent).max(20).optional(),
 });
 export type RouteRecord=z.infer<typeof schema>;
 export type RouteRecordSnapshot=Awaited<ReturnType<typeof readRouteRecord>>;
+export const latestHandover=(record?:RouteRecord)=>{const event=record?.handover?.at(-1);return event?.voided?undefined:event;};
 export type RouteProgress=Exclude<RouteRecord["state"],"ready">;
 export class DriverRouteError extends Error{
   constructor(message:string,public status=409){super(message);}

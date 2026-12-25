@@ -62,7 +62,7 @@ export async function sendHourlyDriverReminder(config:NonNullable<ReturnType<typ
   const subscription=record?.value.version===version?record?.value.subscription:null;
   if(!version||!subscription)return "no-opt-in";
   const route=await inspectFinish(date);
-  if(route.completed||!missingDeliveryNotes(route.rows))return "no-missing";
+  if(route.completed&&!route.rows.some(r=>r.state==="handover")||!missingDeliveryNotes(route.rows))return "no-missing";
   const claim=prefix+"hourly/"+date+"-"+hour+"-"+hash(ride.actor)+".json";
   try{
     await put(claim,"{}",{access:"private",allowOverwrite:false,addRandomSuffix:false,
@@ -75,7 +75,7 @@ export async function sendHourlyDriverReminder(config:NonNullable<ReturnType<typ
     // Do not disclose customer names, quantities or addresses on lock screens.
     // Recheck because the last note can finish while the hourly claim is written.
     const current=await inspectFinish(date);
-    if(current.completed||!missingDeliveryNotes(current.rows))return "no-missing";
+    if(current.completed&&!current.rows.some(r=>r.state==="handover")||!missingDeliveryNotes(current.rows))return "no-missing";
     if(await activeReminderEndpoint(ride.actor,version)!==subscription.endpoint)return "no-opt-in";
     await sendNotification(subscription,JSON.stringify({kind:"driver-documents",date}),{
       TTL:300,urgency:"normal",topic:"tropik-driver-documents",timeout:6000,

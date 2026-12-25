@@ -46,10 +46,10 @@ export function RouteOverview({venues,done,remaining,orderCount,totalQty}:{venue
     <section className="dv-progress-card" aria-label="Priebeh rozvozu">
       <div className="dv-progress-top"><span>Priebeh rozvozu</span><Icon name="truck" size={23}/></div>
       <div className="dv-progress-metrics">
-        <div><strong>{done===undefined?venues.length:handled}<small>{done!==undefined?"/"+venues.length:""}</small></strong><span>{done===undefined?"Zastávky v pláne":"Potvrdené zastávky"}</span></div>
+        <div><strong>{done===undefined?venues.length:handled}<small>{done!==undefined?"/"+venues.length:""}</small></strong><span>{done===undefined?"Zastávky v pláne":"Zastávky s DL"}</span></div>
         <div><strong>{totalQty===undefined?eta:totalQty}<small>{totalQty!==undefined?" ks":""}</small></strong><span>{totalQty===undefined?"Odhad do konca":"Kusy v pláne"}</span></div>
       </div>
-      {done!==undefined&&<div className="dv-progress-track" role="progressbar" aria-label="Potvrdené zastávky" aria-valuenow={handled} aria-valuemin={0} aria-valuemax={venues.length||1}><span style={{width:venues.length?handled/venues.length*100+"%":"0%"}}/></div>}
+      {done!==undefined&&<div className="dv-progress-track" role="progressbar" aria-label="Zastávky s DL" aria-valuenow={handled} aria-valuemin={0} aria-valuemax={venues.length||1}><span style={{width:venues.length?handled/venues.length*100+"%":"0%"}}/></div>}
       <div className="dv-progress-footer"><span>{orderCount!==undefined?"Objednávky: "+orderCount:""}</span>{totalQty!==undefined&&<span>Odhad do konca: {min?"cca ":""}{eta}</span>}</div>
     </section>
     {min>0&&<>

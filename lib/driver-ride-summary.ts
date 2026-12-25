@@ -1,8 +1,8 @@
 // Display-only quantities from confirmed delivery documents. Missing or
 // conflicting document metadata must never be replaced with ordered amounts.
-export type RideState="sent"|"sending"|"review"|"missing";
+export type RideState="sent"|"sending"|"review"|"missing"|"handover";
 export type RideActual={paid:number;free:number;documents:number};
-export type RideRow={venue:string;qty:number;state:RideState};
+export type RideRow={venue:string;qty:number;state:RideState;handover?:{delivered:number;free:number;at:number;reason:string}};
 export type RideQuantity={venue:string;actual:RideActual|null};
 type LegacyItem={company:string;status?:string;deliveryNumber?:unknown;quantity?:unknown;freeQuantity?:unknown};
 const count=(n:unknown):n is number=>typeof n==="number"&&Number.isSafeInteger(n)&&n>=0&&n<=100000;
@@ -40,14 +40,16 @@ export function summarizeRide(rows:RideRow[],quantities:RideQuantity[],undeliver
   const missed=new Set(undelivered);
   const details=rows.map(row=>{
     const actual=row.state==="sent"?byVenue.get(row.venue)??null:null;
-    const total=actual?actual.paid+actual.free:row.state==="missing"&&missed.has(row.venue)?0:null;
-    return {...row,actual,total,difference:total===null?null:total-row.qty};
+    const reported=row.state==="handover"&&row.handover?row.handover.delivered:null;
+    const total=actual?actual.paid+actual.free:reported!==null?reported:row.state==="missing"&&missed.has(row.venue)?0:null;
+    return {...row,actual,reported,total,difference:total===null?null:total-row.qty};
   });
   const result=details.reduce((a,r)=>({
     planned:a.planned+r.qty,paid:a.paid+(r.actual?.paid??0),free:a.free+(r.actual?.free??0),
     documents:a.documents+(r.actual?.documents??0),sent:a.sent+(r.state==="sent"?1:0),
     unknown:a.unknown+(r.state==="sent"&&!r.actual?1:0),
-  }),{planned:0,paid:0,free:0,documents:0,sent:0,unknown:0});
+    unsigned:a.unsigned+(r.reported??0),unsignedStops:a.unsignedStops+Number(r.state==="handover"),
+  }),{planned:0,paid:0,free:0,documents:0,sent:0,unknown:0,unsigned:0,unsignedStops:0});
   return {...result,physical:result.paid+result.free,details,
     differences:details.filter(r=>r.difference!==null&&r.difference!==0)};
 }

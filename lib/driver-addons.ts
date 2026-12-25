@@ -5,7 +5,7 @@ import { driverAllowsFree } from "./driver-quantities";
 import { getCompanies } from "./storage";
 import type { Company } from "./types";
 import { DriverRouteError, extraQty, extraFree, legacyReceipts, maxAddition, maxRouteStopQty, normalizeVenue,
-  readRouteRecord, routeRecords, routeState, supplementalCubicon, supplementalCubiconBase, venueKey, writeRouteRecord, type RouteProgress } from "./driver-route-records";
+  readRouteRecord, routeRecords, routeState, latestHandover, supplementalCubicon, supplementalCubiconBase, venueKey, writeRouteRecord, type RouteProgress, type HandoverEvent } from "./driver-route-records";
 
 export const addonFields={
   date:z.string().regex(/^20\d\d-\d\d-\d\d$/), venue:z.string().trim().min(1).max(100),
@@ -28,7 +28,7 @@ function validAddress(c:Company|null|undefined): c is Company{
 
 type Plan=Awaited<ReturnType<typeof fetchDriverRoute>>;
 export async function routeWithAddons(plan:Plan,knownRecords?:Awaited<ReturnType<typeof routeRecords>>){
-  type Stop=Plan["stops"][number]&{extraQty?:number;extraFree?:number};
+  type Stop=Plan["stops"][number]&{extraQty?:number;extraFree?:number;handover?:HandoverEvent};
   const progress:Record<string,RouteProgress>=Object.create(null);
   if(!plan.closed||plan.date!==driverToday())return {...plan,progress};
   const records=knownRecords??await routeRecords(plan.date);
@@ -46,6 +46,7 @@ export async function routeWithAddons(plan:Plan,knownRecords?:Awaited<ReturnType
       entries.set(k,{venue:record.venue,address:record.address??"",qty:extraQty(record),extraQty:extraQty(record),extraFree:extraFree(record)});
     const stop=entries.get(k),state=routeState(record);
     if(stop&&state!=="ready")progress[stop.venue]=state;
+    if(stop&&state!=="sent"&&latestHandover(record))stop.handover=latestHandover(record);
   }
   return {...plan,stops:[...entries.values()],progress,
     ...(plan.orderCount===undefined?{}:{orderCount:plan.orderCount+additionsCount})};
@@ -59,14 +60,14 @@ export async function addonChoices(date:string,allowSupplement=false){
   const ordered=new Map(route.stops.map(s=>[normalizeVenue(s.venue),s.venue]));
   const rosterByName=roster(companies);
   const venues=[...rosterByName].flatMap(([k,c])=>{
-    if(!validAddress(c)||manual.has(k)||routeState(records.get(venueKey(c.name)))!=="ready")return [];
+    if(!validAddress(c)||manual.has(k)||routeState(records.get(venueKey(c.name)))!=="ready"||latestHandover(records.get(venueKey(c.name))))return [];
     return [ordered.get(k)??c.name.trim()];
   });
   const second=records.get(venueKey(supplementalCubicon));
   if(allowSupplement&&!rosterByName.has(normalizeVenue(supplementalCubicon))&&
       !ordered.has(normalizeVenue(supplementalCubicon))&&validAddress(rosterByName.get(normalizeVenue(supplementalCubiconBase)))&&
       (routeState(records.get(venueKey(supplementalCubiconBase)))==="sent"||manual.has(normalizeVenue(supplementalCubiconBase)))&&
-      (!second||second.supplementOf===supplementalCubiconBase)&&routeState(second)==="ready")
+      (!second||second.supplementOf===supplementalCubiconBase)&&routeState(second)==="ready"&&!latestHandover(second))
     venues.push(supplementalCubicon);
   return venues.sort((a,b)=>a.localeCompare(b,"sk"));
 }
@@ -99,7 +100,7 @@ export async function appendAddon(raw:z.infer<typeof addSchema>,actor:string,all
       if(prior.qty!==qty||(prior.free??0)!==free||prior.by!==actor)throw new DriverRouteError("Táto doobjednávka už bola spracovaná s inými údajmi.");
       return {venue:name,added:qty,addedFree:free,total:base+extraQty(record)};
     }
-    if(manual.has(k)||routeState(record)!=="ready")
+    if(manual.has(k)||routeState(record)!=="ready"||latestHandover(record))
       throw new DriverRouteError("Pri tejto zastávke sa už dodací list odosiela alebo je vybavený. Počet sa nezmenil.");
     if((record?.additions?.length??0)>=100||base+extraQty(record)+qty>maxRouteStopQty)
       throw new DriverRouteError("Pre túto zastávku je dosiahnutý limit kusov alebo doobjednávok.",400);
@@ -108,6 +109,7 @@ export async function appendAddon(raw:z.infer<typeof addSchema>,actor:string,all
       await writeRouteRecord(date,name,{
         state:"ready",created:record?.created??now,venue:name,address:company.address.trim().slice(0,180),
         ...(isSupplement?{supplementOf:supplementalCubiconBase}:{}),
+        ...(record?.handover?{handover:record.handover}:{}),
         additions:[...(record?.additions??[]),{id:requestId,qty,free,at:now,by:actor}],
       },snapshot?.etag);
       return {venue:name,added:qty,addedFree:free,total:base+extraQty(record)+qty};

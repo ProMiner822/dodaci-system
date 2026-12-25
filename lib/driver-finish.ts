@@ -26,8 +26,11 @@ async function verified(date:string){
   if(!base.closed)throw new DriverRouteError("Kontrola jazdy je dostupná po uzávierke o 06:00.");
   const records=await routeRecords(date);
   const plan=await routeWithAddons(base,records);
-  const rows:RideRow[]=plan.stops.map(s=>({venue:s.venue,qty:s.qty,
-    state:Object.hasOwn(plan.progress,s.venue)?plan.progress[s.venue]:(legacy.has(normalizeVenue(s.venue))?"sent":"missing")}));
+  const rows:RideRow[]=plan.stops.map(s=>{
+    const event=records.get(venueKey(s.venue))?.handover?.at(-1),handover=event?.voided?undefined:event;
+    const state=Object.hasOwn(plan.progress,s.venue)?plan.progress[s.venue]:(legacy.has(normalizeVenue(s.venue))?"sent":handover?"handover":"missing");
+    return {venue:s.venue,qty:s.qty,state,...(state==="handover"&&handover?{handover}:{})};
+  });
   const sorted=[...rows].sort((a,b)=>a.venue<b.venue?-1:a.venue>b.venue?1:0);
   const rev=createHash("sha256").update(JSON.stringify({date,rows:sorted})).digest("hex");
   const quantities=rows.map(row=>({venue:row.venue,actual:actualForStop(row.state,records.get(venueKey(row.venue)),legacy.get(normalizeVenue(row.venue)))}));
@@ -52,7 +55,7 @@ export async function finishRoute(raw:z.infer<typeof finishSchema>,actor:string)
   const required=new Set(route.rows.filter(r=>r.state==="missing").map(r=>r.venue));
   const supplied=new Set(undelivered);
   if(supplied.size!==undelivered.length||required.size!==supplied.size||[...supplied].some(v=>!required.has(v)))
-    throw new DriverRouteError("Pri každej chýbajúcej zastávke dokonči doklad alebo potvrď, že sa nedoručila.");
+    throw new DriverRouteError("Pri každej chýbajúcej zastávke dokonči doklad, potvrď reálne odovzdanie alebo označ nedoručenie.");
   const value={revision:expected,undelivered:[...supplied],completedAt:Date.now(),actor};
   try{
     await put(key(date),JSON.stringify(value),{

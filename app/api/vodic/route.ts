@@ -1,10 +1,12 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import { z } from "zod";
 import { verifyToken, SESSION_COOKIE } from "@/lib/auth";
 import { acceptablePassword, activate, changeDriverPassword, createEnrollment, driverLogin,
   enrollmentStates, initializeDispatchConnector, isDriverUser, portalCookie, portalMaxAge, portalSession, portalToken } from "@/lib/driver-portal";
 
 import { addonChoices, addonFields, appendAddon, routeWithAddons } from "@/lib/driver-addons";
+import {sendOwnerAuditAfterClose,readOwnerAuditState} from "@/lib/driver-audit-mail";
+import {handoverFields,recordHandover} from "@/lib/driver-handover";
 import { finishFields, finishRoute, inspectFinish } from "@/lib/driver-finish";
 import {readRideStart,startDate,startRide} from "@/lib/driver-start";
 import { DriverRouteError } from "@/lib/driver-route-records";
@@ -12,6 +14,7 @@ import { driverDate, driverToday, fetchDriverRoute } from "@/lib/driver-route";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
+export const maxDuration=60;
 const reply=(body:unknown,status=200)=>NextResponse.json(body,{status,headers:{
   "Cache-Control":"private, no-store","X-Robots-Tag":"noindex, nofollow","X-Content-Type-Options":"nosniff"
 }});
@@ -32,6 +35,7 @@ const forms=z.discriminatedUnion("action",[
   z.object({action:z.literal("change"),current:password,password}).strict(),
   z.object({action:z.literal("connect")}).strict(),
   z.object({action:z.literal("add-on"),...addonFields}).strict(),
+  z.object({action:z.literal("handover"),...handoverFields}).strict(),
   z.object({action:z.literal("finish"),...finishFields}).strict(),
   z.object({action:z.literal("start"),date:startDate}).strict(),
   z.object({action:z.literal("logout")}).strict()
@@ -73,6 +77,11 @@ export async function GET(r:NextRequest) {
     if(!driverDate(date))return error("Vyber platný deň.",400);
     if(mode==="add-ons")return reply({venues:await addonChoices(date,session.role==="owner")});
     if(mode==="finish")return reply(await inspectFinish(date));
+    if(mode==="audit-status"){
+      const revision=url.searchParams.get("revision")??"";
+      if(date!==driverToday()||!/^[a-f0-9]{64}$/.test(revision))return error("Vyber platnú kontrolu.",400);
+      return reply({state:await readOwnerAuditState(date,revision)});
+    }
     if(mode!=="route")return error("Vyber platný deň.",400);
     const [route,rideStartedAt]=await Promise.all([
       fetchDriverRoute(date).then(routeWithAddons),
@@ -113,13 +122,21 @@ export async function POST(r:NextRequest) {
       if(new URL(r.url).origin!=="https://www.tropikavokado.sk")return deny();
       return reply(await appendAddon({date:b.date,venue:b.venue,qty:b.qty,free:b.free,requestId:b.requestId},session.name,session.role==="owner"));
     }
+    if(b.action==="handover"){
+      if(new URL(r.url).origin!=="https://www.tropikavokado.sk")return deny();
+      const {action:_,...fields}=b;
+      return reply(await recordHandover(fields,session.name));
+    }
     if(b.action==="start"){
       if(new URL(r.url).origin!=="https://www.tropikavokado.sk")return deny();
       return reply(await startRide(b.date,session.name));
     }
     if(b.action==="finish"){
       if(new URL(r.url).origin!=="https://www.tropikavokado.sk")return deny();
-      return reply(await finishRoute({date:b.date,revision:b.revision,undelivered:b.undelivered},session.name));
+      const closed=await finishRoute({date:b.date,revision:b.revision,undelivered:b.undelivered},session.name);
+      // Audit mail is independent of route closure and never retries a customer document.
+      after(async()=>{try{await sendOwnerAuditAfterClose(b.date,b.revision);}catch{ /* Owner audit is not a delivery action. */ }});
+      return reply(closed);
     }
     if(b.action==="change"){
       if(!acceptablePassword(b.password,session.name)||b.current===b.password)return error("Vyber odlišné heslo s aspoň 14 znakmi bez prihlasovacieho mena.",400);

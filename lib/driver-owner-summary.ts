@@ -23,7 +23,7 @@ async function archive(){
 }
 
 type Sale={number:string;paid:number;free:number;unit:number|null;grossCents:number};
-type Row={venue:string;ordered:number|null;added:number;addedFree:number;latest:"ready"|"sending"|"sent"|"review";sales:Sale[];excluded:number;unknown:boolean;overlap:boolean};
+type Row={handover?:{delivered:number;free:number;at:number;reason:string;by:string};venue:string;ordered:number|null;added:number;addedFree:number;latest:"ready"|"sending"|"sent"|"review";sales:Sale[];excluded:number;unknown:boolean;overlap:boolean};
 
 function reconcile(rows:Row[],canCompare:boolean){
   if(!canCompare)return null;
@@ -81,6 +81,7 @@ export async function ownerDailySummary(date:string){
     if(!found){if(routeState(record)!=="ready")unassigned++;continue;}
     found.added=extraQty(record);found.addedFree=extraFree(record);
     const state=routeState(record);
+    if(state!=="sent"&&record.handover?.length&&!record.handover.at(-1)?.voided){found.handover=record.handover.at(-1);}
     if(state==="sent"){
       found.latest="sent";
       if(!record.sale){found.unknown=true;continue;}
@@ -97,8 +98,9 @@ export async function ownerDailySummary(date:string){
     date,closed:base?.closed??null,count:base?.orderCount??null,ordered:base?lines.reduce((n,v)=>n+(v.ordered??0),0):null,
     added:lines.reduce((n,v)=>n+v.added,0),
     paid:sum(s=>s.paid),free:sum(s=>s.free),grossCents:sum(s=>s.grossCents),
-    verifiedNotes:sales.length,followUp:lines.filter(v=>v.latest==="review"||v.latest==="sending").length,
-    open:lines.filter(v=>(v.ordered??0)+v.added>0&&v.latest==="ready").length,
+    verifiedNotes:sales.length,followUp:lines.filter(v=>v.latest==="review"||v.latest==="sending"||v.handover).length,
+    unsignedStops:lines.filter(v=>v.handover).length,unsignedPieces:lines.reduce((n,v)=>n+(v.handover?.delivered??0),0),
+    open:lines.filter(v=>(v.ordered??0)+v.added>0&&v.latest==="ready"&&!v.handover).length,
     incomplete:invalid+unassigned+lines.filter(v=>v.unknown||v.overlap).length,
     historyBounded:history.bounded&&date!==driverToday(),rows:lines,
     reconciliation:reconcile(lines,base?.closed===true),

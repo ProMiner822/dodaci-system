@@ -11,14 +11,14 @@ import { generateDeliveryPDF, type PDFData } from "./pdf";
 import { getCompanies } from "./storage";
 
 import { DriverRouteError as LiveNoteError, extraQty, extraFree, legacyReceipts, normalizeVenue as normalize, readRouteRecord,
-  receiptPath, routeState, supplementalCubicon, supplementalCubiconBase, venueKey as key, writeRouteRecord, type RouteRecord } from "./driver-route-records";
+  receiptPath, routeState, latestHandover, supplementalCubicon, supplementalCubiconBase, venueKey as key, writeRouteRecord, type RouteRecord } from "./driver-route-records";
 export { DriverRouteError as LiveNoteError } from "./driver-route-records";
 
 const email=z.email().max(254);
 const signedDate=new Intl.DateTimeFormat("sk-SK",{timeZone:"Europe/Bratislava",day:"numeric",month:"numeric",year:"numeric"});
 export const liveSelection=z.object({date:z.string().regex(/^20\d\d-\d\d-\d\d$/),venue:z.string().min(1).max(100)}).strict();
 type Selection=z.infer<typeof liveSelection>;
-async function activeStop(selection:Selection){
+export async function activeStop(selection:Selection){
   if(selection.date!==driverToday())throw new LiveNoteError("Dodací list sa podpisuje v deň rozvozu.");
   const [route,snapshot]=await Promise.all([
     fetchDriverRoute(selection.date),readRouteRecord(selection.date,selection.venue),
@@ -85,6 +85,8 @@ export async function signedLivePdf(selection:Selection){
 export async function liveDraft(selection:Selection,delivered:number,freeQuantity:number,signatureData:string){
   const {stop,snapshot}=await activeStop(selection), state=routeState(snapshot?.value);
   if(state!=="ready")return {state} as const;
+  const handover=latestHandover(snapshot?.value);
+  if(handover&&(handover.delivered!==delivered||handover.free!==freeQuantity))throw new LiveNoteError("Počty sa líšia od potvrdeného odovzdania. Najprv uprav potvrdenie doručenia.",409);
   if(freeQuantity>delivered||(!driverAllowsFree(stop.venue)&&freeQuantity>0))
     throw new LiveNoteError("Skontroluj počet kusov grátis.",400);
   const c=await eligibleCompany(stop.customer,selection.date,stop.separate),from=smtpUser(),date=selection.date;

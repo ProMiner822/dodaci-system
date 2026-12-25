@@ -1,6 +1,7 @@
 import {type NextRequest,NextResponse} from "next/server";
 import {portalCookie,portalSession} from "@/lib/driver-portal";
 import {billingChange,BillingError,changeBilling,readBilling,correctionChange,changeCorrection} from "@/lib/driver-owner-billing";
+import {ownerAuditSnapshot} from "@/lib/driver-owner-audit";
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
 export const maxDuration=45;
@@ -22,6 +23,13 @@ export async function GET(req:NextRequest){
   try{
     const rejected=await auth(req);if(rejected)return rejected;
     const q=new URL(req.url).searchParams;
+    const audit=q.get("audit")==="1";
+    if(audit){
+      const date=q.get("date")??"";
+      if(q.size!==2||q.getAll("date").length!==1)return error("Vyber jediný dátum kontroly.",400);
+      const snapshot=await ownerAuditSnapshot(date);
+      return new NextResponse(JSON.stringify(snapshot,null,2),{headers:{"Content-Type":"application/json; charset=utf-8","Content-Disposition":`attachment; filename="Tropik-kontrola-${date}.json"`,"Cache-Control":"private, no-store","X-Robots-Tag":"noindex, nofollow","X-Content-Type-Options":"nosniff","Vary":"Cookie"}});
+    }
     const all=q.get("all")==="1";
     if(q.size!==(all?3:2)||q.getAll("from").length!==1||q.getAll("to").length!==1)
       return error("Vyber začiatok a koniec obdobia.",400);

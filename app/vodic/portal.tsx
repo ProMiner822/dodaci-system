@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import type {HandoverEvent} from "@/lib/driver-route-records";
 import {Mark,Icon} from "./admin/design";
 import "./driver-v2.css";
 import { AddonForm } from "./addon-form";
@@ -17,7 +18,7 @@ import { DriverNotifications } from "./driver-notifications";
 import { withDeadline } from "./request-deadline";
 import { pendingConfirmationVenues,reconcileConfirmedRoute,type RouteProgress } from "./route-progress-sync";
 type Session={name:string;role:"owner"|"driver"};
-type Stop={venue:string;address:string;qty:number;orderWriteoff?:number;extraQty?:number;extraFree?:number};
+type Stop={venue:string;address:string;qty:number;orderWriteoff?:number;extraQty?:number;extraFree?:number;handover?:HandoverEvent};
 type Progress=RouteProgress;
 type RouteSnapshot={date:string;stops:Stop[];closed:boolean;progress:Progress|null;orders:number|undefined;rideStartedAt?:number|null};
 const emptyStops:Stop[]=[];
@@ -101,19 +102,21 @@ export function StopList({stops,test=false,progress,controls,onViewChange}:{stop
     setVisited(previous=>previous.has(venue)?previous:new Set([...previous,venue]));
   }
   const indexed=stops.map((stop,index)=>({stop,index}));
-  const unfinished=indexed.filter(({stop})=>progress?.[stop.venue]!=="sent");
+  const unsigned=indexed.filter(({stop})=>!!stop.handover&&progress?.[stop.venue]!=="sent");
+  const unfinished=indexed.filter(({stop})=>progress?.[stop.venue]!=="sent"&&!stop.handover);
   const completed=indexed.filter(({stop})=>progress?.[stop.venue]==="sent");
   const inCompleted=!!expanded&&completed.some(({stop})=>stop.venue===expanded);
+  const inUnsigned=!!expanded&&unsigned.some(({stop})=>stop.venue===expanded);
   const row=({stop:s,index:i}:typeof indexed[number])=>{
     const id=stopAnchor(i),open=expanded===s.venue;
     const state=progress?.[s.venue];
-    const badge=state?stopStatus[state]:null;
-    return <li id={id} className={"dv-stop scroll-mt-4"+(state==="sent"?" dv-stop-done":" dv-stop-pending")+(open?" dv-stop-open":"")} hidden={!!expanded&&!open} key={s.venue}>
+    const badge=state?stopStatus[state]:s.handover?{label:"Chýba DL",color:"bg-[#fff1d2] text-[#614519]"}:null;
+    return <li id={id} className={"dv-stop scroll-mt-4"+(state==="sent"?" dv-stop-done":s.handover?" dv-stop-handover":" dv-stop-pending")+(open?" dv-stop-open":"")} hidden={!!expanded&&!open} key={s.venue}>
       <button type="button" id={id+"-row"} aria-expanded={open} aria-controls={id+"-detail"} onClick={()=>toggle(s.venue)}
         className="dv-stop-row flex min-h-11 w-full items-center gap-2 text-left focus-visible:outline-2 focus-visible:outline-[#426c52]">
         <span className={"dv-stop-icon"+(state==="sent"?" dv-stop-checked":"")}>{state==="sent"?<Icon name="check" size={18}/>:String(i+1).padStart(2,"0")}</span>
         <span className="dv-stop-name min-w-0 flex-1 break-words font-semibold leading-snug">{s.venue}{s.address&&!open&&<small>{s.address}</small>}{test&&<span className="dv-test-tag">TEST</span>}</span>
-        <span className="dv-stop-qty"><strong>{s.qty} <small>ks</small></strong><span>{state==="sent"?"Odoslané":state==="sending"?"Odosiela sa":state==="review"?"Na overenie":"Čaká"}</span></span>
+        <span className="dv-stop-qty"><strong>{s.handover&&state!=="sent"?s.handover.delivered:s.qty} <small>ks</small></strong><span>{state==="sent"?"Odoslané":state==="sending"?"Odosiela sa":state==="review"?"Na overenie":s.handover?"Chýba DL":"Čaká"}</span></span>
         {badge&&open&&<span className={"shrink-0 rounded-full px-2 py-1 text-[11px] font-semibold "+badge.color}>{badge.label}</span>}
         <span aria-hidden="true" className={"dv-stop-action"+(open?" dv-stop-action-open":"")}><svg className="h-5 w-5 shrink-0" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 3.5 4.5 4.5L6 12.5"/></svg></span>
       </button>
@@ -130,7 +133,7 @@ export function StopList({stops,test=false,progress,controls,onViewChange}:{stop
   };
   return <section aria-label="Zastávky rozvozu" className="space-y-3">
     {expanded&&<div className="dv-detail-heading"><button type="button" className="dv-back" onClick={closeDetail}><Icon name="chev" size={17}/> Späť na trasu</button><h2>Detail zastávky</h2></div>}
-    <section aria-label="Zostáva doručiť" hidden={inCompleted} className={"dv-stop-group"+(expanded?" dv-group-detail":unfinished.length?" dv-pending-group":"")}>
+    <section aria-label="Zostáva doručiť" hidden={inCompleted||inUnsigned} className={"dv-stop-group"+(expanded?" dv-group-detail":unfinished.length?" dv-pending-group":"")}>
       <div hidden={!!expanded} className="dv-pending-heading flex items-center justify-between gap-3 py-1">
         <h3 id="treba-rozviezt" className="text-xl font-extrabold leading-tight text-[#183b2c]">Zostáva doručiť</h3>
         <span className="dv-count"
@@ -138,9 +141,10 @@ export function StopList({stops,test=false,progress,controls,onViewChange}:{stop
       </div>
       {!!unfinished.length&&<ol className="dv-stop-list">{unfinished.map(row)}</ol>}
       {!unfinished.length&&<p className="dv-empty text-sm">
-        {completed.length?"Všetky zastávky sú vybavené.":"Na tento deň zatiaľ nie sú objednávky."}
+        {completed.length||unsigned.length?"Nezostávajú zastávky na doručenie.":"Na tento deň zatiaľ nie sú objednávky."}
       </p>}
     </section>
+    {!!unsigned.length&&<section aria-label="Doručené bez DL" hidden={!!expanded&&!inUnsigned} className="dv-handover-group"><h3 hidden={!!expanded}>Doručené · chýba DL ({unsigned.length})</h3><ol className="dv-stop-list">{unsigned.map(row)}</ol></section>}
     {!!stops.length&&<p hidden={!!expanded} className="px-1 text-sm font-medium text-[#415b4d]">Celá trasa: {qtyText(stops.reduce((a,b)=>a+b.qty,0))}</p>}
     {!!completed.length&&<div hidden={!!expanded&&!inCompleted} className="dv-completed">
       <button hidden={inCompleted} type="button" aria-expanded={completedOpen} aria-controls="completed-stops" onClick={()=>setCompletedOpen(v=>!v)}
@@ -163,6 +167,7 @@ export default function DriverPortal(){
   const [online,setOnline]=useState(true);
   const [menu,setMenu]=useState(false),[overview,setOverview]=useState<"daily"|"period"|"billing"|"stock"|"missing"|null>(null);
   const [demo,setDemo]=useState(false),[rehearsal,setRehearsal]=useState(false),[testSent,setTestSent]=useState(false),[testStarted,setTestStarted]=useState(false);
+  const [testHandover,setTestHandover]=useState<HandoverEvent|undefined>(undefined);
   const [testActual,setTestActual]=useState<{paid:number;free:number;documents:number}|null>(null),[testStartedAt,setTestStartedAt]=useState<number|null>(null);
   const [detailVenue,setDetailVenue]=useState<string|null>(null);
   const [setup,setSetup]=useState(""),[date,setDate]=useState(()=>day()),[refresh,setRefresh]=useState(0);
@@ -329,16 +334,16 @@ export default function DriverPortal(){
           <div hidden={!!detailVenue} className="flex flex-wrap items-center justify-between gap-2"><h2 className="dv-route-title">{demo?"Dnešný skúšobný rozvoz":date===day()?"Dnešný rozvoz":"Rozvoz na vybraný deň"}</h2><button disabled={busy} className="underline" onClick={()=>void run(async()=>{await api("/api/vodic",{action:"logout"});await purgeOfflineDrafts(user.name).catch(()=>{});setUser(null);setOverview(null);setMenu(false);setAddonNotice(null);setRoute(null);setSendWatch(null);setTestStarted(false);setTestSent(false);setTestActual(null);setTestStartedAt(null);setStartError("");})}>Odhlásiť sa</button></div>
           {!demo&&online&&<div hidden={!!detailVenue}><DriverNotifications key={user.name}/></div>}
           {demo?<div className="space-y-4">
-            <div hidden={!!detailVenue}><RouteOverview venues={[testStop.venue]} done={testSent?1:0} orderCount={1} totalQty={testStop.qty}/></div>
+            <div hidden={!!detailVenue}><RouteOverview venues={[testStop.venue]} done={testSent?1:0} remaining={testSent||testHandover?[]:[testStop.venue]} orderCount={1} totalQty={testStop.qty}/></div>
             <p hidden={!!detailVenue} className="rounded-lg border border-[#d1dca2] bg-[#f3f8dc] p-3 text-sm">Skúška na dnes ({new Intl.DateTimeFormat("sk-SK").format(new Date(day()+"T12:00:00Z"))}). Táto zastávka sa nepočíta do skutočných objednávok.{rehearsal&&" Ide o simuláciu: nič sa nezapíše ani neodošle."}</p>
             {!testStarted?<section className="space-y-2 rounded-xl border border-[#64865e] bg-[#edf6e8] p-4">
               <h3 className="text-xl font-bold">Pripravené na jazdu</h3>
               <p className="text-sm">1 skúšobná zastávka · {qtyText(testStop.qty)}</p>
               <SlideAction label="Začať jazdu" onConfirm={()=>{setTestStartedAt(Date.now());setTestStarted(true);}} />
             </section>:<>
-            <StopList key={"test|"+user.name} stops={[testStop]} test onViewChange={setDetailVenue} progress={testSent?{[testStop.venue]:"sent"}:{}} controls={()=>user.role==="owner"?<RouteSignature key={user.name+"|"+day()+"|"+(rehearsal?"rehearsal":"test")} localKey={rehearsal?undefined:signatureKey(user.name,day(),"cubicon-trial")}
-              initial={testSent?"sent":undefined} rehearsal={rehearsal} onRehearsalConfirmed={setTestActual} stop={rehearsal?{date:day(),venue:testStop.venue,ordered:testStop.qty,plannedFree:0}:undefined} online={online} onState={s=>{if(s==="sent")setTestSent(true);}} />:null} />
-            <div hidden={!!detailVenue}><FinishCheck date={day()} account={user.name} stops={[testStop]} progress={testSent?{[testStop.venue]:"sent"}:{}} online={online} demo demoActual={testActual} rideStartedAt={testStartedAt} /></div>
+            <StopList key={"test|"+user.name} stops={[{...testStop,handover:testHandover}]} test onViewChange={setDetailVenue} progress={testSent?{[testStop.venue]:"sent"}:{}} controls={()=>user.role==="owner"?<RouteSignature key={user.name+"|"+day()+"|"+(rehearsal?"rehearsal":"test")} localKey={rehearsal?undefined:signatureKey(user.name,day(),"cubicon-trial")}
+              initial={testSent?"sent":undefined} rehearsal={rehearsal} onRehearsalConfirmed={setTestActual} stop={rehearsal?{date:day(),venue:testStop.venue,ordered:testStop.qty,plannedFree:0,handover:testHandover}:undefined} onHandover={rehearsal?event=>setTestHandover(event.voided?undefined:event):undefined} online={online} onState={s=>{if(s==="sent")setTestSent(true);}} />:null} />
+            <div hidden={!!detailVenue}><FinishCheck date={day()} account={user.name} stops={[{...testStop,handover:testHandover}]} progress={testSent?{[testStop.venue]:"sent"}:{}} online={online} demo demoActual={testActual} rideStartedAt={testStartedAt} /></div>
             </>}
             <a hidden={!!detailVenue} href="/vodic" className="inline-block text-sm font-semibold underline">Prejsť na skutočný rozvoz</a>
           </div>:<>
@@ -353,7 +358,7 @@ export default function DriverPortal(){
               <div hidden={!!detailVenue} className="space-y-3"><p className="text-sm">{closed?"Zoznam uzavretý o 06:00.":"Predbežný zoznam. Objednávky sa uzatvárajú o 06:00 v deň rozvozu."}</p>
               <RouteOverview venues={stops.map(s=>s.venue)}
                 done={closed&&date===day()&&progress?Object.values(progress).filter(s=>s==="sent").length:undefined}
-                remaining={progress?stops.filter(s=>progress[s.venue]!=="sent").map(s=>s.venue):undefined}
+                remaining={progress?stops.filter(s=>progress[s.venue]!=="sent"&&!s.handover).map(s=>s.venue):undefined}
                 orderCount={orders} totalQty={stops.reduce((sum,s)=>sum+s.qty,0)} />
               {closed&&date===day()&&progress===null&&<p className="text-sm">Stav odoslania sa nepodarilo načítať. Pri zastávke ho môžeš overiť.</p>}</div>
               {startRequired?<section aria-labelledby="ride-start" className="space-y-3 rounded-2xl border-2 border-[#64865e] bg-[#edf6e8] p-4">
@@ -367,8 +372,9 @@ export default function DriverPortal(){
               {closed&&date===day()&&!!stops.length&&route?.rideStartedAt===undefined&&
                 <p hidden={!!detailVenue} className="text-sm text-[#415b4d]">Začiatok jazdy sa nepodarilo overiť. Trasu môžeš naďalej používať.</p>}
               <StopList key={"stops|"+user.name+"|"+date} stops={stops} progress={progress} onViewChange={setDetailVenue} controls={s=>closed&&date===day()?<RouteSignature
-                key={user.name+"|"+date+"|"+s.venue} stop={{date,venue:s.venue,ordered:s.qty,plannedFree:s.extraFree??0,orderWriteoff:s.orderWriteoff}} initial={progress?.[s.venue]}
+                key={user.name+"|"+date+"|"+s.venue} stop={{date,venue:s.venue,ordered:s.qty,plannedFree:s.extraFree??0,orderWriteoff:s.orderWriteoff,handover:s.handover}} initial={progress?.[s.venue]}
                 localKey={signatureKey(user.name,date,s.venue)} online={online}
+                onHandover={event=>{setRoute(previous=>previous?.date!==date?previous:{...previous,stops:previous.stops.map(x=>x.venue===s.venue?{...x,handover:event.voided?undefined:event}:x)});setRefresh(r=>r+1);}}
                 onSendStarted={()=>setSendWatch(previous=>{
                   const venues=previous?.date===date&&previous.account===user.name?previous.venues:[];
                   return venues.includes(s.venue)?previous:{account:user.name,date,venues:[...venues,s.venue]};

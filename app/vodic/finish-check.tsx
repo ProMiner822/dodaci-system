@@ -5,11 +5,11 @@ import {SlideAction} from "./slide-action";
 import {RideSummary} from "./ride-summary";
 import type {RideActual,RideQuantity} from "../../lib/driver-ride-summary";
 
-type State="sent"|"sending"|"review"|"missing";
-type Row={venue:string;qty:number;state:State};
+type State="sent"|"sending"|"review"|"missing"|"handover";
+type Row=import("../../lib/driver-ride-summary").RideRow;
 type Completed={completedAt:number;undelivered:string[]};
 type Snapshot={rows:Row[];revision:string;completed:Completed|null;changed:boolean;quantities?:RideQuantity[]};
-type Props={date:string;account:string;stops:{venue:string;qty:number}[];progress:Record<string,Exclude<State,"missing">>|null;
+type Props={date:string;account:string;stops:{venue:string;qty:number;handover?:Row["handover"]}[];progress:Record<string,Exclude<State,"missing"|"handover">>|null;
   online:boolean;demo?:boolean;demoActual?:RideActual|null;rideStartedAt?:number|null};
 const path="/api/vodic";
 const primary="rounded-lg bg-[#153b2c] px-4 py-2 font-semibold text-white disabled:opacity-50";
@@ -25,14 +25,15 @@ async function request<T>(url:string,body?:object):Promise<T>{
 export function FinishCheck({date,account,stops,progress,online,demo=false,demoActual,rideStartedAt}:Props){
   const [open,setOpen]=useState(false),[busy,setBusy]=useState(false);
   const [result,setResult]=useState<{key:string;snapshot:Snapshot}|null>(null);
+  const [audit,setAudit]=useState<{revision:string;state:string}|null>(null);
   const [drafts,setDrafts]=useState<Set<string>|null>(null),[undelivered,setUndelivered]=useState<string[]>([]),[error,setError]=useState("");
   const heading=useId(),lock=useRef(false),attempted=useRef<string|null>(null),failed=useRef<string|null>(null);
   const previouslyOnline=useRef(online);
   const card=useRef<HTMLElement|null>(null),offer=useRef<string|null>(null);
   const previousList=useRef<{scope:string;allSent:boolean}|null>(null);
-  const fallback:Row[]=useMemo(()=>stops.map(s=>({...s,state:progress?.[s.venue]??"missing"})),[stops,progress]);
+  const fallback:Row[]=useMemo(()=>stops.map(s=>({venue:s.venue,qty:s.qty,state:progress?.[s.venue]??(s.handover?"handover":"missing"),...(s.handover?{handover:s.handover}:{})})),[stops,progress]);
   const scope=JSON.stringify([date,account,demo]);
-  const routeKey=JSON.stringify([scope,fallback.map(r=>[r.venue,r.qty,r.state])]);
+  const routeKey=JSON.stringify([scope,fallback.map(r=>[r.venue,r.qty,r.state,r.handover])]);
   const allSent=fallback.length>0&&fallback.every(r=>r.state==="sent");
   const saved=result?.key===routeKey?result.snapshot:null;
   const rows=saved?.rows??fallback;
@@ -80,6 +81,7 @@ export function FinishCheck({date,account,stops,progress,online,demo=false,demoA
   const sent=rows.filter(r=>r.state==="sent").length;
   const pending=rows.some(r=>r.state==="sending"||r.state==="review");
   const missing=rows.filter(r=>r.state==="missing");
+  const unsigned=rows.filter(r=>r.state==="handover");
   const compact=rows.length>0&&sent===rows.length;
   useEffect(()=>{
     if(offer.current!==routeKey||!saved||busy)return;
@@ -91,6 +93,24 @@ export function FinishCheck({date,account,stops,progress,online,demo=false,demoA
   const marked=done?.undelivered??undelivered;
   const ready=!!saved&&!done&&rows.length>0&&online&&!pending&&
     missing.every(r=>!!drafts&&!drafts.has(keyFor(r.venue))&&undelivered.includes(r.venue));
+  useEffect(()=>{
+    if(!done||!saved||demo||!online)return;
+    const revision=saved.revision,ctl=new AbortController();let timer:ReturnType<typeof setTimeout>|undefined,tries=0;
+    async function check(){
+      try{
+        const res=await fetch(path+"?"+new URLSearchParams({mode:"audit-status",date,revision}),{cache:"no-store",signal:ctl.signal});
+        const data=await res.json();if(ctl.signal.aborted)return;
+        if(!res.ok||!["ready","sending","sent","review"].includes(data.state))throw Error("Stav nie je dostupný");
+        setAudit({revision,state:data.state});
+        if(data.state==="sent"||data.state==="review")return;
+      }catch{if(ctl.signal.aborted)return;}
+      if(++tries<12)timer=setTimeout(()=>void check(),4000);
+      else setAudit(previous=>previous?.revision===revision&&previous.state==="sent"?previous:{revision,state:"unknown"});
+    }
+    void check();
+    return ()=>{ctl.abort();if(timer)clearTimeout(timer);};
+  },[date,demo,online,done?.completedAt,saved?.revision]); // only the confirmed close revision
+
 
   async function finish(){
     if(!ready||!saved||lock.current||!navigator.onLine)return;
@@ -119,6 +139,7 @@ export function FinishCheck({date,account,stops,progress,online,demo=false,demoA
     {!online&&<p role="status" className="rounded-lg bg-[#f3f8dc] p-2 text-sm">Bez signálu vidíš posledný načítaný stav a podpisy z tohto telefónu. Jazdu potvrdíš po pripojení.</p>}
     {saved?.changed&&<p className="rounded-lg bg-[#f3f8dc] p-2 text-sm">Po poslednom ukončení sa trasa zmenila. Skontroluj ju znova.</p>}
     {done?<RideSummary rows={rows} quantities={saved?.quantities??[]} completed={done} rideStartedAt={rideStartedAt} demo={demo}/>:<p className="text-sm">{sent} / {rows.length} dodacích listov odoslaných</p>}
+    {done&&!demo&&<p className="text-sm" role="status">{audit?.revision===saved?.revision&&audit?.state==="sent"?"Interný kontrolný prehľad bol prijatý na odoslanie majiteľovi.":audit?.revision===saved?.revision&&(audit?.state==="review"||audit?.state==="unknown")?"Odoslanie interného prehľadu sa nepotvrdilo. Jazda je ukončená; skontroluj svoj Gmail.":"Interný kontrolný prehľad sa pripravuje."}</p>}
     {!rows.length&&<p className="text-sm">Na dnes nie je žiadna zastávka na ukončenie.</p>}
     {!compact&&!done&&<ul className="space-y-2">
       {rows.map(r=>{
@@ -126,7 +147,7 @@ export function FinishCheck({date,account,stops,progress,online,demo=false,demoA
         const declared=marked.includes(r.venue);
         const index=stops.findIndex(s=>s.venue===r.venue);
         const label=r.state==="sent"?"Dodací list odoslaný":r.state==="sending"?"E-mail sa odosiela":
-          r.state==="review"?"Treba overiť odoslanie":declared?"Nedoručené":
+          r.state==="review"?"Treba overiť odoslanie":r.state==="handover"?("Doručené podľa vodiča: "+r.handover?.delivered+" ks · chýba dodací list"):declared?"Nedoručené":
             local?"Podpis uložený v telefóne · ešte neodoslaný":"Chýba potvrdený dodací list";
         return <li key={r.venue} className="space-y-1 rounded-lg bg-[#f3f8f3] p-2.5">
           <div className="flex flex-wrap justify-between gap-1">
@@ -143,7 +164,8 @@ export function FinishCheck({date,account,stops,progress,online,demo=false,demoA
         </li>;
       })}
     </ul>}
-        {!done&&<p className="text-sm">Ukončenie jazdy neposiela žiadny e-mail.</p>}
+        {!done&&unsigned.length>0&&<p className="dv-warning">Bez dokladu: {unsigned.length} zastávok. Zostanú na doriešenie aj po ukončení jazdy.</p>}
+    {!done&&<p className="text-sm">{demo?"Skúška neodosiela žiadny e-mail.":"Po ukončení sa pripraví interný kontrolný prehľad pre majiteľa. Zákazníkom sa ďalšie doklady neposielajú."}</p>}
     {!done&&missing.length>0&&drafts===null&&!busy&&<p className="text-sm">Podpisy v tomto telefóne sa nepodarilo overiť. Pred ukončením skús obnoviť kontrolu.</p>}
     {!done&&<SlideAction label="Ukončiť jazdu" disabled={!ready} busy={busy} onConfirm={finish}/>}
     {!done&&!!saved&&sent>0&&<details className="dv-ride-all"><summary>Skontrolovať množstvá pred ukončením</summary><RideSummary rows={rows} quantities={saved.quantities??[]} demo={demo}/></details>}
